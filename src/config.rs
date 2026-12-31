@@ -455,9 +455,13 @@ impl Config {
             ..Default::default()
         };
 
-        // Servo only has a working GL video interop path for EGL/GLX today.
-        // The Linux Surfman backend provides EGL handles to the media renderer.
-        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+        // Enable Servo's shared GL texture path on desktop platforms where
+        // Verso supplies a native EGL, CGL, or WGL context to Servo Media.
+        #[cfg(any(
+            target_os = "windows",
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let preference = Preferences {
             media_glvideo_enabled: true,
             ..preference
