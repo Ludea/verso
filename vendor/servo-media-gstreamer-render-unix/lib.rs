@@ -141,7 +141,10 @@ impl RenderUnix {
 
         match wrapped_context {
             Some(app_context) => {
-                let cat = gstreamer::DebugCategory::get("servoplayer").unwrap();
+                let Some(cat) = gstreamer::DebugCategory::get("servoplayer") else {
+                    log::warn!("GStreamer debug category is unavailable; falling back to CPU video frames");
+                    return None;
+                };
                 if app_context.activate(true).is_err() {
                     gstreamer::warning!(cat, "Couldn't activate the wrapped app GL context");
                     return None;
