@@ -551,13 +551,23 @@ impl Verso {
         }
     }
 
-    /// Return true if one of the Verso windows is animating.
+    /// Return true if a visible WebView in one of the Verso windows is animating.
+    ///
+    /// Hidden tabs must not keep the event loop in polling mode: doing so would
+    /// continuously wake the browser for animations that cannot be presented.
     pub fn is_animating(&self) -> bool {
-        self.windows
-            .borrow()
-            .values()
-            .flat_map(|vw| vw.tab_manager.tabs())
-            .any(|tab| tab.webview().clone().animating())
+        self.windows.borrow().values().any(|window| {
+            let active_tab_is_animating = window
+                .tab_manager
+                .current_tab()
+                .is_some_and(|tab| tab.webview().animating());
+            let panel_is_animating = window
+                .panel
+                .as_ref()
+                .is_some_and(|panel| panel.webview.animating());
+
+            active_tab_is_animating || panel_is_animating
+        })
     }
 }
 
