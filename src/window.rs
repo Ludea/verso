@@ -301,6 +301,9 @@ impl WebViewDelegate for WindowWebViewDelegate {
             .tab_manager
             .set_history(webview.id(), history.clone(), current);
 
+        if window.tab_manager.current_tab_id() != Some(webview.id()) {
+            return;
+        }
         let Some(panel) = &window.panel else {
             return;
         };
@@ -407,12 +410,14 @@ impl WebViewDelegate for WindowWebViewDelegate {
     }
 
     fn notify_closed(&self, webview: servo::WebView) {
-        self.verso
+        if let Some(window) = self
+            .verso
             .windows
             .borrow_mut()
             .get_mut(&self.window_id)
-            .unwrap()
-            .close_tab(webview.id());
+        {
+            window.close_tab(webview.id());
+        }
     }
 }
 
@@ -681,6 +686,12 @@ impl Window {
 
     /// Close a tab
     pub fn close_tab(&mut self, tab_id: WebViewId) {
+        if self.focused_webview_id == Some(tab_id) {
+            self.focused_webview_id = None;
+            if self.ime_control_id.take().is_some() {
+                self.hide_ime();
+            }
+        }
         // if there are more than 2 tabs, we need to ask for the new active tab after tab is closed
         if self.tab_manager.count() > 1 {
             if let Some(panel) = &self.panel {
@@ -720,6 +731,8 @@ impl Window {
             tab.webview().resize(size);
             self.focused_webview_id = Some(tab_id);
             self.window.request_redraw();
+        } else {
+            self.focused_webview_id = None;
         }
     }
 
