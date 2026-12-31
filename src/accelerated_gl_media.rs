@@ -2,10 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use std::{cell::RefMut, sync::Once};
+use std::cell::RefMut;
+
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+use std::sync::Once;
 
 use surfman::{Context, Device};
 
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 static INITIALIZE_GL_MEDIA: Once = Once::new();
 
 /// Initialize Servo's GStreamer GL renderer from the active Surfman context.
