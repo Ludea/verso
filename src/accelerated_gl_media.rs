@@ -115,8 +115,10 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
     // COM reference after copying the display handle.
     let native_device = device.native_device();
     let native_display = native_device.egl_display as usize;
-    unsafe {
-        (*native_device.d3d11_device).Release();
+    if !native_device.d3d11_device.is_null() {
+        unsafe {
+            (*native_device.d3d11_device).Release();
+        }
     }
 
     if native_context == 0 || native_display == 0 {
