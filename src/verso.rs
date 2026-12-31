@@ -272,6 +272,10 @@ impl Verso {
             EmbedderMsg::NotifyLoadStatusChanged(webview_id, ..) => Some(webview_id),
             EmbedderMsg::GetSelectedBluetoothDevice(webview_id, ..) => Some(webview_id),
             EmbedderMsg::PromptPermission(webview_id, ..) => Some(webview_id),
+            EmbedderMsg::RequestPermission(webview_id, ..) => Some(webview_id),
+            EmbedderMsg::RequestGeolocationPosition(webview_id, ..) => Some(webview_id),
+            EmbedderMsg::StartGeolocationWatch(webview_id, ..) => Some(webview_id),
+            EmbedderMsg::StopGeolocationWatch(..) => None,
             EmbedderMsg::OnDevtoolsStarted(..) => None,
             EmbedderMsg::RequestDevtoolsConnection(..) => None,
             EmbedderMsg::ShowNotification(opt_webview_id, ..) => opt_webview_id.as_ref(),
@@ -697,7 +701,7 @@ fn create_paint_channel(
     let event_loop_waker_clone = event_loop_waker.clone();
     // This callback is equivalent to `PaintProxy::send`
     let result_callback =
-        move |msg: Result<PaintMessage, ipc_channel::IpcError>| {
+        move |msg: Result<PaintMessage, servo_base::generic_channel::SendError>| {
             if let Err(err) = sender_clone.send(msg) {
                 log::warn!("Failed to send response ({:?}).", err);
             }
