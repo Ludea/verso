@@ -54,6 +54,13 @@ jobs:
 
       - name: Check
         run: cargo check
+      - name: Export resolved Cargo.lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-cargo-lock-linux
+          path: Cargo.lock
+          if-no-files-found: error
 
   check-windows:
     runs-on: windows-latest
