@@ -1,3 +1,4 @@
+import glob
 import os
 import os.path as path
 import shutil
@@ -78,6 +79,28 @@ def copy_dependencies(binary_path, lib_path, gst_lib_dir):
         checked.update(checking)
         need_checked.difference_update(checked)
 
+def package_angle_dlls(target_dir):
+    build_dir = path.join(target_dir, "build")
+    output_dirs = glob.glob(path.join(build_dir, "mozangle", "*", "out"))
+    output_dirs.extend(glob.glob(path.join(build_dir, "mozangle-*", "out")))
+
+    required_dlls = ("libEGL.dll", "libGLESv2.dll")
+    valid_output_dirs = [
+        output_dir
+        for output_dir in output_dirs
+        if all(path.isfile(path.join(output_dir, dll)) for dll in required_dlls)
+    ]
+    if not valid_output_dirs:
+        raise RuntimeError("mozangle did not produce both ANGLE runtime DLLs")
+
+    output_dir = max(valid_output_dirs, key=os.path.getmtime)
+    destinations = (target_dir, path.join(target_dir, "deps"))
+    for destination in destinations:
+        os.makedirs(destination, exist_ok=True)
+        for dll in required_dlls:
+            shutil.copy2(path.join(output_dir, dll), path.join(destination, dll))
+
+
 def package_gstreamer_dylibs(bin):
     gst_root = "/Library/Frameworks/GStreamer.framework/Versions/1.0"
     lib_dir = path.join(path.dirname(bin), "lib")
@@ -101,3 +124,5 @@ if __name__ == '__main__':
     if sys.platform == "darwin":
         binary = "./target/release/verso"
         package_gstreamer_dylibs(binary)
+    elif sys.platform == "win32":
+        package_angle_dlls("./target/release")
