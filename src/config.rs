@@ -1,7 +1,6 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::OnceLock,
 };
 
 use dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
