@@ -17,6 +17,7 @@ path = "lib.rs"
 
 [dependencies]
 glib = "0.22.11"
+log = "0.4.35"
 gstreamer = { version = "0.25.4", features = ["v1_18"] }
 gstreamer-gl = "0.25.4"
 gstreamer-gl-egl = { version = "0.25.0", optional = true }
