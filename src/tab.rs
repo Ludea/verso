@@ -107,8 +107,6 @@ pub struct TabManager {
     active_tab_id: Option<WebViewId>,
     /// Tab webview id -> Tab webview
     tab_map: HashMap<WebViewId, Tab>,
-    /// Prompt webview id -> Parent tab webview id
-    prompt_tab_map: HashMap<WebViewId, WebViewId>,
 }
 
 impl TabManager {
@@ -117,7 +115,6 @@ impl TabManager {
         Self {
             active_tab_id: None,
             tab_map: HashMap::new(),
-            prompt_tab_map: HashMap::new(),
         }
     }
     /// Get tab count.
