@@ -418,6 +418,7 @@ impl Window {
             .delegate(Rc::new(delegate))
             .build();
 
+        webview.show();
         webview.resize(size);
         self.panel = Some(Panel {
             webview,
@@ -442,6 +443,7 @@ impl Window {
         };
         if let Some(active_tab) = self.tab_manager.current_tab() {
             active_tab.webview().set_focused(false);
+            active_tab.webview().hide();
         }
 
         let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
@@ -449,6 +451,7 @@ impl Window {
             .hidpi_scale_factor(hidpi_scale_factor)
             .delegate(Rc::new(delegate))
             .build();
+        webview.show();
         webview.set_focused(self.window.has_focus());
 
         if let Some(zoom_level) = verso.config.zoom_level {
@@ -465,7 +468,9 @@ impl Window {
         }
 
         log::debug!("Verso Window {:?} adds webview {}", self.id(), webview.id());
+        let webview_id = webview.id();
         self.tab_manager.append_tab(webview, true);
+        self.focused_webview_id = Some(webview_id);
     }
 
     /// Close a tab
@@ -495,11 +500,13 @@ impl Window {
             if let Some(previous_tab_id) = previous_tab_id {
                 if let Some(previous_tab) = self.tab_manager.tab(previous_tab_id) {
                     previous_tab.webview().set_focused(false);
+                    previous_tab.webview().hide();
                 }
             }
         }
 
         if let Some(tab) = self.tab_manager.activate_tab(tab_id) {
+            tab.webview().show();
             tab.webview().set_focused(self.window.has_focus());
             tab.webview().resize(size);
             self.focused_webview_id = Some(tab_id);
