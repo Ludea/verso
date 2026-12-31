@@ -366,6 +366,9 @@ impl Window {
             .delegate(Rc::new(delegate))
             .build();
 
+        if let Some(zoom_level) = verso.config.zoom_level {
+            webview.set_page_zoom(zoom_level);
+        }
         webview.resize(content_size);
         if let Some(panel) = &self.panel {
             let cmd: String = format!(
@@ -401,51 +404,12 @@ impl Window {
 
     /// Activate a tab
     pub fn activate_tab(&mut self, tab_id: WebViewId, show_tab: bool) {
-        // let size = self.size().to_f32();
-        // let rect = DeviceRect::from_size(size);
-        // let content_size = self.get_content_size(rect, show_tab, self.show_bookmark);
-        // let (tab_id, prompt_id) = self.tab_manager.set_size(tab_id, content_size);
-
-        // if let Some(prompt_id) = prompt_id {
-        //     compositor.on_resize_webview_event(prompt_id, content_size);
-        // }
-        // if let Some(tab_id) = tab_id {
-        //     compositor.on_resize_webview_event(tab_id, content_size);
-
-        //     let old_tab_id = self.tab_manager.current_tab_id();
-        //     if self.tab_manager.activate_tab(tab_id).is_some() {
-        //         // throttle the old tab to avoid unnecessary animation caclulations
-        //         if let Some(old_tab_id) = old_tab_id {
-        //             let _ = compositor.constellation_sender.send(
-        //                 EmbedderToConstellationMessage::SetWebViewThrottled(old_tab_id, true),
-        //             );
-        //         }
-        //         let _ = compositor.constellation_sender.send(
-        //             EmbedderToConstellationMessage::SetWebViewThrottled(tab_id, false),
-        //         );
-
-        //         self.focused_webview_id = Some(tab_id);
-        //         let _ = compositor
-        //             .constellation_sender
-        //             .send(EmbedderToConstellationMessage::FocusWebView(tab_id));
-
-        //         // Set navigation button enabled state
-        //         let history = self.tab_manager.history(tab_id).unwrap();
-        //         let prev_btn_enabled = history.current_idx > 0;
-        //         let next_btn_enabled = history.current_idx < history.list.len() - 1;
-        //         javascript_evaluator.evaluate_ignore_result(
-        //             &compositor.constellation_sender,
-        //             &self.panel.as_ref().unwrap().webview.webview_id,
-        //             format!(
-        //                 "window.navbar.setNavBtnEnabled({}, {})",
-        //                 prev_btn_enabled, next_btn_enabled
-        //             ),
-        //         );
-
-        //         // update painting order immediately to draw the active tab
-        //         compositor.send_root_pipeline_display_list(self);
-        //     }
-        // }
+        let size = self.get_content_size(self.size(), show_tab, self.show_bookmark);
+        if let Some(tab) = self.tab_manager.activate_tab(tab_id) {
+            tab.webview().resize(size);
+            self.focused_webview_id = Some(tab_id);
+            self.window.request_redraw();
+        }
     }
 
     /// Handle Winit window event and return a boolean to indicate if the compositor should repaint immediately.
@@ -470,9 +434,7 @@ impl Window {
         match event {
             WindowEvent::RedrawRequested => {
                 self.window.pre_present_notify();
-                if let Err(error) = self.rendering_context.present() {
-                    log::warn!("Failed to present Servo rendering context: {error}");
-                }
+                self.rendering_context.present();
                 // if let Err(err) = compositor.rendering_context.present(&self.surface) {
                 //     log::warn!("Failed to present surface: {:?}", err);
                 // }
@@ -793,114 +755,6 @@ impl Window {
     }
 
     /// Handle servo messages. Return true if it requests a new window
-    pub fn handle_servo_message(
-        &mut self,
-        webview_id: WebViewId,
-        message: EmbedderMsg,
-        sender: &Sender<EmbedderToConstellationMessage>,
-        to_controller_sender: &Option<IpcSender<ToControllerMessage>>,
-        clipboard: Option<&mut Clipboard>,
-        bookmark_manager: &mut BookmarkManager,
-    ) -> bool {
-        match message {
-            EmbedderMsg::SetCursor(_, cursor) => {
-                self.set_cursor_icon(cursor);
-                return false;
-            }
-            EmbedderMsg::GetWindowRect(_, response_sender) => {
-                let scale_factor = self.window.scale_factor() as f32;
-                let position = self.window.outer_position().unwrap_or_default();
-                let size = self.window.outer_size();
-                let window_rect = DeviceIntRect::from_origin_and_size(
-                    Point2D::new(position.x, position.y),
-                    Size2D::new(size.width, size.height).to_i32(),
-                );
-                if let Err(error) = response_sender.send(convert_rect_to_css_pixel(
-                    window_rect,
-                    Scale::new(scale_factor),
-                )) {
-                    log::error!("Failed to respond to GetWindowRect: {error}");
-                }
-                return false;
-            }
-            EmbedderMsg::GetScreenMetrics(_, response_sender) => {
-                let monitor = self.window.current_monitor();
-                let screen_size = monitor
-                    .as_ref()
-                    .map(|monitor| monitor.size().cast())
-                    .unwrap_or_default();
-                let scale_factor = monitor
-                    .as_ref()
-                    .map(|monitor| monitor.scale_factor() as f32)
-                    .unwrap_or_default();
-                // let toolbar_size = Size2D::new(
-                //     0.0,
-                //     (self.toolbar_height.get() * self.hidpi_scale_factor()).0,
-                // );
-                // let screen_size = self.screen_size.to_f32() * hidpi_factor;
-
-                // // FIXME: In reality, this should subtract screen space used by the system interface
-                // // elements, but it is difficult to get this value with `winit` currently. See:
-                // // See https://github.com/rust-windowing/winit/issues/2494
-                // let available_screen_size = screen_size - toolbar_size;
-
-                let screen_metrics = ScreenMetrics {
-                    screen_size: convert_size_to_css_pixel(
-                        Size2D::new(screen_size.width, screen_size.height),
-                        Scale::new(scale_factor),
-                    ),
-                    available_size: convert_size_to_css_pixel(
-                        Size2D::new(screen_size.width, screen_size.height),
-                        Scale::new(scale_factor),
-                    ),
-                };
-                if let Err(error) = response_sender.send(screen_metrics) {
-                    log::error!("Failed to respond to GetScreenMetrics: {error}");
-                }
-                return false;
-            }
-            _ => {}
-        }
-
-        // // Handle message in Verso Panel
-        // if let Some(panel) = &self.panel {
-        //     if panel.webview.webview_id == webview_id {
-        //         return self.handle_servo_messages_with_panel(
-        //             webview_id,
-        //             message,
-        //             sender,
-        //             clipboard,
-        //             compositor,
-        //             bookmark_manager,
-        //         );
-        //     }
-        // }
-        // if let Some(webview_menu) = &self.webview_menu {
-        //     if webview_menu.webview().webview_id == webview_id {
-        //         self.handle_servo_messages_with_webview_menu(
-        //             webview_id, message, sender, clipboard, compositor,
-        //         );
-        //         return false;
-        //     }
-        // }
-        // if self.tab_manager.has_prompt(webview_id) {
-        //     self.handle_servo_messages_with_prompt(
-        //         webview_id, message, sender, clipboard, compositor,
-        //     );
-        //     return false;
-        // }
-
-        // Handle message in Verso WebView
-        // self.handle_servo_messages_with_webview(
-        //     webview_id,
-        //     message,
-        //     sender,
-        //     to_controller_sender,
-        //     clipboard,
-        //     compositor,
-        // );
-        false
-    }
 
     /// Queues a Winit `WindowEvent::RedrawRequested` event to be emitted that aligns with the windowing system drawing loop.
     pub fn request_redraw(&self) {
