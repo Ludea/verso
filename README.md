@@ -28,9 +28,10 @@ scoop install git python uv llvm cmake curl
 - Install the official GStreamer **MSVC x86_64 runtime and development** packages
   from the [GStreamer Windows downloads](https://gstreamer.freedesktop.org/download/).
   Both packages must use the MSVC toolchain to match Rust's Windows MSVC target.
-  Keep the GStreamer bin directory on PATH when running Verso so its runtime
-  DLLs and plugins can be found. The build also needs GStreamer's pkg-config
-  and lib/pkgconfig metadata; the official installer provides these.
+  The GStreamer 1.26 MSVC installers use the system-wide Program Files location
+  by default. Keep its bin directory on PATH when running Verso so its runtime
+  DLLs and plugins can be found. The development installer provides the
+  pkg-config and lib/pkgconfig metadata required at build time.
 
 - Build & run:
 
