@@ -448,13 +448,20 @@ impl Config {
 
         // Set the preferences of Servo.
         // servo_config::prefs::set(
-        let preference = Preferences {
+        let mut preference = Preferences {
             devtools_server_enabled,
             devtools_server_listen_address: "".to_string(),
             dom_notification_enabled: true, // experimental feature
             user_agent: self.user_agent.clone(),
             ..Default::default()
         };
+
+        // Servo only has a working GL video interop path for EGL/GLX today.
+        // The Linux Surfman backend provides EGL handles to the media renderer.
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+        {
+            preference.media_glvideo_enabled = true;
+        }
         // );
 
         (opts, preference)
