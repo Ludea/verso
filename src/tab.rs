@@ -165,6 +165,11 @@ impl TabManager {
     pub fn tab(&self, id: WebViewId) -> Option<&Tab> {
         self.tab_map.get(&id)
     }
+
+    /// Get a mutable tab by tab id.
+    pub fn tab_mut(&mut self, id: WebViewId) -> Option<&mut Tab> {
+        self.tab_map.get_mut(&id)
+    }
     /// Append a tab.
     pub fn append_tab(&mut self, webview: WebView, active: bool) {
         let id = webview.id();
