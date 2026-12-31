@@ -1,16 +1,10 @@
-use crossbeam_channel::{Receiver, Sender, unbounded};
+use crossbeam_channel::Sender;
 use ipc_channel::ipc::{self, IpcSender};
 use ipc_channel::router::ROUTER;
-use servo::{
-    EmbedderMsg, EmbedderProxy, EventLoopWaker, UserContentManager, WebResourceResponse,
-    WebResourceResponseMsg,
-};
+use servo::{EventLoopWaker, UserContentManager, WebResourceResponse, WebResourceResponseMsg};
 
-use paint_api::{CrossProcessPaintApi, PaintMessage, PaintProxy};
 use servo_constellation_traits::EmbedderToConstellationMessage;
-use servo_base::{
-    generic_channel::GenericCallback, generic_channel::RoutedReceiver, id::WebViewId,
-};
+
 use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 //use net::resource_thread;
 //use script::JSEngineSetup;
@@ -193,7 +187,6 @@ impl Verso {
                 }
             }
             // self.windows.remove(&window_id);
-            drop(&self.servo);
             event_loop.exit();
         } else {
             window.handle_winit_window_event(&self, &event);
@@ -247,45 +240,6 @@ impl Verso {
             event_loop.set_control_flow(ControlFlow::Poll);
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
-        }
-    }
-
-    fn get_embedder_message_webview_id(msg: &EmbedderMsg) -> Option<&WebViewId> {
-        match msg {
-            EmbedderMsg::Status(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::ChangePageTitle(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::MoveTo(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::ResizeTo(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::ShowSimpleDialog(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::AllowUnload(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::ClearClipboard(webview_id) => Some(webview_id),
-            EmbedderMsg::GetClipboardText(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::SetClipboardText(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::AllowProtocolHandlerRequest(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::ShowConsoleApiMessage(webview_id, ..) => webview_id.as_ref(),
-            EmbedderMsg::InputEventsHandled(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::AccessibilityTreeUpdate(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::SetCursor(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::SetFavicon(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::NotifyFullscreenStateChanged(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::NotifyLoadStatusChanged(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::GetSelectedBluetoothDevice(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::PromptPermission(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::RequestPermission(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::RequestGeolocationPosition(webview_id, ..) => Some(webview_id),
-            // The first field is a GeolocationWatchId, not a WebViewId.
-            // Servo 0.9 routes the watch through its GeolocationDelegate.
-            EmbedderMsg::StartGeolocationWatch(..) => None,
-            EmbedderMsg::StopGeolocationWatch(..) => None,
-            EmbedderMsg::OnDevtoolsStarted(..) => None,
-            EmbedderMsg::RequestDevtoolsConnection(..) => None,
-            EmbedderMsg::ShowNotification(opt_webview_id, ..) => opt_webview_id.as_ref(),
-            EmbedderMsg::GetWindowRect(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::GetScreenMetrics(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::ShowEmbedderControl(..) => None,
-            EmbedderMsg::HideEmbedderControl(embedder_control_id) => {
-                Some(&embedder_control_id.webview_id)
-            }
         }
     }
 
@@ -718,44 +672,3 @@ pub(crate) fn send_to_constellation(
     }
 }
 
-fn create_embedder_channel(
-    event_loop_waker: Box<dyn EventLoopWaker>,
-) -> (EmbedderProxy, Receiver<EmbedderMsg>) {
-    let (sender, receiver) = unbounded();
-    (
-        EmbedderProxy {
-            sender,
-            event_loop_waker,
-        },
-        receiver,
-    )
-}
-
-fn create_paint_channel(
-    event_loop_waker: Box<dyn EventLoopWaker>,
-) -> (PaintProxy, RoutedReceiver<PaintMessage>) {
-    let (sender, receiver) = unbounded();
-
-    let sender_clone = sender.clone();
-    let event_loop_waker_clone = event_loop_waker.clone();
-    // This callback is equivalent to `PaintProxy::send`
-    let result_callback =
-        move |msg: Result<PaintMessage, servo_base::generic_channel::SendError>| {
-            if let Err(err) = sender_clone.send(msg) {
-                log::warn!("Failed to send response ({:?}).", err);
-            }
-            event_loop_waker_clone.wake();
-        };
-
-    let generic_callback =
-        GenericCallback::new(result_callback).expect("Failed to create callback");
-    let cross_process_paint_api = CrossProcessPaintApi::new(generic_callback);
-
-    let paint_proxy = PaintProxy {
-        sender,
-        cross_process_paint_api,
-        event_loop_waker,
-    };
-
-    (paint_proxy, receiver)
-}
