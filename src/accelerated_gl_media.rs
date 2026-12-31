@@ -101,17 +101,27 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
     });
 }
 
-/// Initialize the GStreamer GL renderer with Surfman's native EGL context on Windows.
+/// Initialize the GStreamer GL renderer with Surfman's ANGLE EGL context on Windows.
 #[cfg(target_os = "windows")]
 pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: RefMut<'_, Context>) {
     use servo::{MediaGlContext, MediaNativeDisplay, Servo};
+    use winapi::Interface;
 
     let api = gl_api(&device, &context);
-    let native_context = device.native_context(&context).egl_context as usize;
-    let native_display = device.native_device().egl_display as usize;
+    let native_context = device.native_context(&context).0 as usize;
+
+    // Surfman's ANGLE backend exposes the EGL display through NativeDevice.
+    // native_device() AddRefs its D3D11 device, so release that temporary
+    // COM reference after copying the display handle.
+    let native_device = device.native_device();
+    let native_display = native_device.egl_display as usize;
+    unsafe {
+        (*native_device.d3d11_device).Release();
+    }
+
     if native_context == 0 || native_display == 0 {
         log::debug!(
-            "Skipping accelerated media setup: Surfman returned invalid EGL handles (display: {native_display:#x}, context: {native_context:#x})"
+            "Skipping accelerated media setup: Surfman returned invalid ANGLE EGL handles (display: {native_display:#x}, context: {native_context:#x})"
         );
         return;
     }
