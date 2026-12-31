@@ -291,14 +291,22 @@ impl Render for RenderUnix {
             gstreamer::BusSyncReply::Pass
         });
 
-        let mut iter = vsinkbin
+        let sink_bin = vsinkbin
             .dynamic_cast::<gstreamer::Bin>()
-            .unwrap()
-            .iterate_elements();
+            .map_err(|element| {
+                PlayerError::Backend(format!(
+                    "glsinkbin did not create a bin (received {})",
+                    element.type_().name()
+                ))
+            })?;
+        let mut iter = sink_bin.iterate_elements();
         let gl_upload = loop {
             match iter.next() {
                 Ok(Some(element)) => {
-                    if "glupload" == element.factory().unwrap().name() {
+                    if element
+                        .factory()
+                        .is_some_and(|factory| factory.name() == "glupload")
+                    {
                         break Some(element);
                     }
                 },
