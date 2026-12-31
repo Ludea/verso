@@ -57,7 +57,7 @@ targets = [
 ]
 
 [features]
-default = ["bluetooth", "background_hang_monitor", "vello"]
+default = ["bluetooth", "background_hang_monitor"]
 bluetooth = ["servo/bluetooth"]
 background_hang_monitor = ["servo/background_hang_monitor"]
 vello = ["servo/vello"]
