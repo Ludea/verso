@@ -108,7 +108,6 @@ rfd = "0.15"
 bitflags = "2.9"
 surfman = "0.14"
 # Servo repo crates
-servo = "0.9.0"
 servo-constellation-traits = "0.9.0"
 servo-embedder-traits = "0.9.0"
 servo-geometry = "0.9.0"
@@ -123,6 +122,12 @@ webrender_api = "0.70.0"
 cargo-packager-resource-resolver = { version = "0.1.1", features = [
   "auto-detect-format",
 ], optional = true }
+
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+servo = { version = "0.9.0", features = ["media-gstreamer"] }
+
+[target.'cfg(not(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))))'.dependencies]
+servo = "0.9.0"
 
 [target.'cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))'.dependencies]
 notify-rust = { version = "4.11.5", features = ["images"] }
