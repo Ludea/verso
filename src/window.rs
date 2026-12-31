@@ -402,11 +402,24 @@ impl Window {
     pub fn activate_tab(&mut self, tab_id: WebViewId, show_tab: bool) {
         let size = self.get_content_size(self.size(), show_tab, self.show_bookmark);
         let previous_tab_id = self.tab_manager.current_tab_id();
-        if previous_tab_id == Some(tab_id) {
-            return;
+        if previous_tab_id != Some(tab_id) {
+            if let Some(previous_tab_id) = previous_tab_id {
+                if let Some(previous_tab) = self.tab_manager.tab(previous_tab_id) {
+                    previous_tab.webview().set_focused(false);
+                }
+            }
         }
 
-        if let Some(previous_tab_id) = previous_tab_id {
+        if let Some(tab) = self.tab_manager.activate_tab(tab_id) {
+            tab.webview().set_focused(self.window.has_focus());
+            tab.webview().resize(size);
+            self.focused_webview_id = Some(tab_id);
+            self.window.request_redraw();
+        }
+    }
+
+    /// Close a tab
+    pub fn close_tab
             if let Some(previous_tab) = self.tab_manager.tab(previous_tab_id) {
                 previous_tab.webview().set_focused(false);
             }
