@@ -4,7 +4,7 @@ use embedder_traits::{MouseButtonEvent, MouseMoveEvent, Notification};
 use servo::{
     Code, Cursor, DeviceIntPoint, DeviceIntSize, DevicePoint, DeviceVector2D, InputEvent,
     MouseButton,
-    MouseButtonAction, WebResourceResponseMsg, WheelMode,
+    MouseButtonAction, WheelMode,
 };
 use servo_base::id::WebViewId;
 use webrender_api::units::{DeviceIntRect, DeviceRect, DeviceSize};
@@ -449,6 +449,9 @@ impl WebViewDelegate for WindowWebViewDelegate {
         let Some(window) = windows.get_mut(&self.window_id) else {
             return;
         };
+        if !window.has_webview(webview.id()) {
+            return;
+        }
         let Some(pending_requests) = window
             .event_listeners
             .on_web_resource_requested
@@ -471,7 +474,6 @@ impl WebViewDelegate for WindowWebViewDelegate {
         } else {
             pending_requests.remove(&request_id);
         }
-        let _webview_id = webview.id();
     }
 
     fn request_navigation(&self, webview: servo::WebView, request: NavigationRequest) {
