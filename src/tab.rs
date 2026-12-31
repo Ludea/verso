@@ -182,7 +182,12 @@ impl TabManager {
     /// Close a tab.
     pub fn close_tab(&mut self, id: WebViewId) -> Result<Tab, TabManagerErr> {
         match self.tab_map.remove(&id) {
-            Some(tab) => Ok(tab),
+            Some(tab) => {
+                if self.active_tab_id == Some(id) {
+                    self.active_tab_id = None;
+                }
+                Ok(tab)
+            }
             None => Err(TabManagerErr::WebViewIdNotFound),
         }
     }
