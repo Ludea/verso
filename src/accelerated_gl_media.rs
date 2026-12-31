@@ -10,14 +10,14 @@ use surfman::{Context, Device};
 ///
 /// This is called from `Window::new`, before `ServoBuilder::build` creates the
 /// media backend and the first WebView. The context must remain alive afterward.
-/// Servo Media currently accepts EGL and GLX contexts. Surfman 0.14's default
-/// Linux backend is Wayland/EGL, so pass the EGL display and context directly.
-/// Other platforms keep the regular GStreamer memory-mapped video path until
-/// Servo Media exposes a compatible native-context variant for their GL API.
+/// Servo Media currently accepts EGL and GLX contexts. Surfman's default Linux
+/// backend is Wayland/EGL, so obtain the current EGL handles from Surfman's
+/// public native-context APIs. Other platforms keep the regular GStreamer
+/// memory-mapped video path until Servo Media exposes a compatible GL API.
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: RefMut<'_, Context>) {
     use servo::{MediaGlApi, MediaGlContext, MediaNativeDisplay, Servo};
-    use surfman::GLApi;
+    use surfman::{wayland::connection::NativeConnection, wayland::context::NativeContext, GLApi};
 
     let descriptor = device.context_descriptor(&context);
     let attributes = device.context_descriptor_attributes(&descriptor);
@@ -25,17 +25,18 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
     let minor = attributes.version.minor;
 
     let api = match device.connection().gl_api() {
-        GLApi::GL if major >= 3 && minor >= 2 => MediaGlApi::OpenGL3,
+        GLApi::GL if major > 3 || (major == 3 && minor >= 2) => MediaGlApi::OpenGL3,
         GLApi::GL => MediaGlApi::OpenGL,
         GLApi::GLES if major > 1 => MediaGlApi::Gles2,
         GLApi::GLES => MediaGlApi::Gles1,
     };
 
-    let native_context = device.native_context(&context);
+    let native_context = NativeContext::current()
+        .expect("Surfman context must be current before initializing Servo media");
     let gl_context = MediaGlContext::Egl(native_context.egl_context as usize);
 
-    // Surfman's Wayland backend exposes the EGLDisplay as its native connection.
-    let native_connection = device.connection().native_connection();
+    let native_connection = NativeConnection::current()
+        .expect("Surfman EGL display must be current before initializing Servo media");
     let display = MediaNativeDisplay::Egl(native_connection.0 as usize);
 
     Servo::initialize_gl_accelerated_media(display, api, gl_context);
