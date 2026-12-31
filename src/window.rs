@@ -115,9 +115,12 @@ struct WindowWebViewDelegate {
 }
 
 impl WebViewDelegate for WindowWebViewDelegate {
-    fn screen_geometry(&self, _webview: servo::WebView) -> Option<ScreenGeometry> {
+    fn screen_geometry(&self, webview: servo::WebView) -> Option<ScreenGeometry> {
         let windows = self.verso.windows.borrow();
         let window = windows.get(&self.window_id)?;
+        if !window.has_webview(webview.id()) {
+            return None;
+        }
         let monitor = window.window.current_monitor()?;
         let monitor_size = monitor.size();
         let window_position = window.window.outer_position().ok()?;
@@ -161,10 +164,12 @@ impl WebViewDelegate for WindowWebViewDelegate {
 
     fn notify_fullscreen_state_changed(
         &self,
-        _webview: servo::WebView,
+        webview: servo::WebView,
         is_fullscreen: bool,
     ) {
-        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
             let fullscreen = if is_fullscreen {
                 Some(winit::window::Fullscreen::Borderless(
                     window.window.current_monitor(),
@@ -176,16 +181,20 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
-    fn request_move_to(&self, _webview: servo::WebView, point: DeviceIntPoint) {
-        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+    fn request_move_to(&self, webview: servo::WebView, point: DeviceIntPoint) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
             window
                 .window
                 .set_outer_position(PhysicalPosition::new(point.x, point.y));
         }
     }
 
-    fn request_resize_to(&self, _webview: servo::WebView, size: DeviceIntSize) {
-        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+    fn request_resize_to(&self, webview: servo::WebView, size: DeviceIntSize) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
             window.window.request_inner_size(winit::dpi::PhysicalSize::new(
                 size.width.max(1) as u32,
                 size.height.max(1) as u32,
@@ -193,14 +202,19 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
-    fn notify_new_frame_ready(&self, _webview: servo::WebView) {
-        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+    fn notify_new_frame_ready(&self, webview: servo::WebView) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
             window.window.request_redraw();
         }
     }
 
-    fn notify_animating_changed(&self, _webview: servo::WebView, _animating: bool) {
-        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+    fn notify_animating_changed(&self, webview: servo::WebView, animating: bool) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+            && animating
+        {
             window.window.request_redraw();
         }
     }
@@ -395,9 +409,10 @@ impl WebViewDelegate for WindowWebViewDelegate {
         );
     }
 
-    fn hide_embedder_control(&self, _webview: servo::WebView, control_id: EmbedderControlId) {
+    fn hide_embedder_control(&self, webview: servo::WebView, control_id: EmbedderControlId) {
         let mut windows = self.verso.windows.borrow_mut();
         if let Some(window) = windows.get_mut(&self.window_id)
+            && window.has_webview(webview.id())
             && window.ime_control_id == Some(control_id)
         {
             window.ime_control_id = None;
@@ -405,7 +420,16 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
-    fn request_navigation(&self, _webview: servo::WebView, request: NavigationRequest) {
+    fn request_navigation(&self, webview: servo::WebView, request: NavigationRequest) {
+        let windows = self.verso.windows.borrow();
+        if !windows
+            .get(&self.window_id)
+            .is_some_and(|window| window.has_webview(webview.id()))
+        {
+            request.allow();
+            return;
+        }
+        drop(windows);
         self.verso.handle_navigation_request(self.window_id, request);
     }
 
