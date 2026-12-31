@@ -189,7 +189,9 @@ impl Window {
 
         // Make the Surfman context current before exposing its native EGL handles
         // to Servo Media's GStreamer GL renderer.
-        let _ = rendering_context.make_current();
+        rendering_context
+            .make_current()
+            .expect("Failed to make the Surfman context current for media initialization");
 
         // Initialize GL accelerated media before ServoBuilder creates the media backend.
         {
