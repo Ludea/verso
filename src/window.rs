@@ -49,7 +49,7 @@ pub(crate) struct EventListeners {
     pub(crate) on_navigation_starting: bool,
     /// An id to request response sender map if the controller wants to get and handle web resource requests
     pub(crate) on_web_resource_requested:
-        Option<HashMap<uuid::Uuid, (url::Url, GenericSender<WebResourceResponseMsg>)>>,
+        Option<HashMap<uuid::Uuid, (url::Url, servo::webview_delegate::WebResourceLoad)>>,
     /// This is `true` if the controller wants to get and handle WindowEvent::CloseRequested
     pub(crate) on_close_requested: bool,
 }
