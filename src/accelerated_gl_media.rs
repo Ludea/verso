@@ -77,6 +77,7 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
             api,
             MediaGlContext::Egl(native_context),
         );
+        log::info!("Initialized GStreamer GL media interop with EGL");
     });
 }
 
@@ -98,6 +99,7 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
             api,
             MediaGlContext::Cgl(native_context),
         );
+        log::info!("Initialized GStreamer GL media interop with CGL");
     });
 }
 
@@ -134,6 +136,7 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
             api,
             MediaGlContext::Egl(native_context),
         );
+        log::info!("Initialized GStreamer GL media interop with ANGLE/EGL");
     });
 }
 
