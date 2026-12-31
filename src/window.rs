@@ -418,25 +418,97 @@ impl WebViewDelegate for WindowWebViewDelegate {
     }
 
     fn show_embedder_control(&self, webview: servo::WebView, control: EmbedderControl) {
-        let EmbedderControl::InputMethod(control) = control else {
-            return;
-        };
-
-        let mut windows = self.verso.windows.borrow_mut();
-        let Some(window) = windows.get_mut(&self.window_id) else {
-            return;
-        };
-        if window.tab_manager.current_tab_id() != Some(webview.id()) {
+        let is_live = self
+            .verso
+            .windows
+            .borrow()
+            .get(&self.window_id)
+            .is_some_and(|window| window.has_webview(webview.id()));
+        if !is_live {
             return;
         }
 
-        let show_bookmark = window.show_bookmark;
-        window.ime_control_id = Some(control.id());
-        window.show_ime(
-            control.input_method_type(),
-            control.position(),
-            show_bookmark,
-        );
+        match control {
+            EmbedderControl::InputMethod(control) => {
+                let mut windows = self.verso.windows.borrow_mut();
+                let Some(window) = windows.get_mut(&self.window_id) else {
+                    return;
+                };
+                if window.tab_manager.current_tab_id() != Some(webview.id()) {
+                    return;
+                }
+
+                let show_bookmark = window.show_bookmark;
+                window.ime_control_id = Some(control.id());
+                window.show_ime(
+                    control.input_method_type(),
+                    control.position(),
+                    show_bookmark,
+                );
+            }
+            EmbedderControl::FilePicker(mut picker) => {
+                let mut dialog = rfd::FileDialog::new().set_title("Choose file");
+                for pattern in picker.filter_patterns() {
+                    dialog = dialog.add_filter(pattern.0.clone(), &[pattern.0.as_str()]);
+                }
+                if let Some(path) = picker.current_paths().first()
+                    && let Some(directory) = path.parent()
+                {
+                    dialog = dialog.set_directory(directory);
+                }
+
+                let selected_paths = if picker.select_directory() {
+                    if picker.allow_select_multiple() {
+                        dialog.pick_folders()
+                    } else {
+                        dialog.pick_folder().map(|path| vec![path])
+                    }
+                } else if picker.allow_select_multiple() {
+                    dialog.pick_files()
+                } else {
+                    dialog.pick_file().map(|path| vec![path])
+                };
+
+                if let Some(paths) = selected_paths {
+                    picker.select(&paths);
+                    picker.submit();
+                } else {
+                    picker.dismiss();
+                }
+            }
+            EmbedderControl::SimpleDialog(dialog) => {
+                let is_alert = matches!(&dialog, servo::webview_delegate::SimpleDialog::Alert(_));
+                let buttons = if is_alert {
+                    rfd::MessageButtons::Ok
+                } else {
+                    rfd::MessageButtons::OkCancel
+                };
+                let result = rfd::MessageDialog::new()
+                    .set_title("Web page")
+                    .set_description(dialog.message())
+                    .set_buttons(buttons)
+                    .show();
+
+                match dialog {
+                    servo::webview_delegate::SimpleDialog::Alert(_) => dialog.confirm(),
+                    servo::webview_delegate::SimpleDialog::Confirm(_) => {
+                        if result == rfd::MessageDialogResult::Ok {
+                            dialog.confirm();
+                        } else {
+                            dialog.dismiss();
+                        }
+                    }
+                    servo::webview_delegate::SimpleDialog::Prompt(_) => {
+                        log::warn!("JavaScript prompt() is not supported by the native dialog backend");
+                        dialog.dismiss();
+                    }
+                }
+            }
+            EmbedderControl::SelectElement(_)
+            | EmbedderControl::ColorPicker(_)
+            | EmbedderControl::ContextMenu(_)
+            | EmbedderControl::Tooltip(_) => {}
+        }
     }
 
     fn hide_embedder_control(&self, webview: servo::WebView, control_id: EmbedderControlId) {
