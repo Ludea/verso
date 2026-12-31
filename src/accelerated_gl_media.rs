@@ -8,6 +8,8 @@ use surfman::{Context, Device};
 
 /// Initialize Servo's GStreamer GL renderer from the active Surfman context.
 ///
+/// This is called from `Window::new`, before `ServoBuilder::build` creates the
+/// media backend and the first WebView. The context must remain alive afterward.
 /// Servo Media currently accepts EGL and GLX contexts. Surfman 0.14's default
 /// Linux backend is Wayland/EGL, so pass the EGL display and context directly.
 /// Other platforms keep the regular GStreamer memory-mapped video path until
