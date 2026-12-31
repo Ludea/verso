@@ -98,7 +98,7 @@ mime = "0.3"
 uuid = { workspace = true }
 rfd = "0.15"
 bitflags = "2.9"
-surfman = "0.14"
+surfman = { version = "0.14", features = ["sm-angle-default"] }
 # Servo repo crates
 servo-constellation-traits = "0.9.0"
 servo-embedder-traits = "0.9.0"
@@ -127,6 +127,9 @@ notify-rust = { version = "4.11.5", features = ["images"] }
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 notify-rust = "4.11.5"
 muda = "0.15"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winapi = { version = "0.3", features = ["d3d11"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 objc2 = "0.5"
