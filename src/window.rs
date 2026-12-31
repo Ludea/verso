@@ -892,6 +892,19 @@ impl Window {
             }
         }
         self.tab_manager.close_tab(tab_id);
+
+        if self.tab_manager.count() == 0 {
+            if let Some(panel) = &self.panel {
+                panel.webview.show();
+                panel.webview.set_focused(self.window.has_focus());
+                self.focused_webview_id = Some(panel.webview.id());
+            }
+        } else if self.panel.is_none() {
+            if let Some(next_tab_id) = self.tab_manager.tabs().next().map(|tab| tab.id()) {
+                self.activate_tab(next_tab_id, true);
+            }
+        }
+        self.window.request_redraw();
     }
 
     /// Activate a tab
