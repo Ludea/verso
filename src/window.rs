@@ -255,6 +255,31 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
+    fn request_create_new(
+        &self,
+        parent_webview: servo::WebView,
+        request: servo::webview_delegate::CreateNewWebViewRequest,
+    ) {
+        let delegate = WindowWebViewDelegate {
+            verso: self.verso.clone(),
+            window_id: self.window_id,
+        };
+        let webview = request
+            .builder(parent_webview.rendering_context())
+            .hidpi_scale_factor(parent_webview.hidpi_scale_factor())
+            .delegate(Rc::new(delegate))
+            .build();
+
+        if let Some(window) = self
+            .verso
+            .windows
+            .borrow_mut()
+            .get_mut(&self.window_id)
+        {
+            window.append_webview_tab(webview);
+        }
+    }
+
     fn show_embedder_control(&self, webview: servo::WebView, control: EmbedderControl) {
         let EmbedderControl::InputMethod(control) = control else {
             return;
@@ -516,21 +541,8 @@ impl Window {
         });
     }
 
-    /// Create a new webview and send the constellation message to load the initial URL
-    pub fn create_tab(&mut self, verso: &Rc<Verso>, initial_url: url::Url) {
-        let size = self.size();
-        // let rect = DeviceRect::from_size(size);
-
-        let show_tab = self.tab_manager.count() >= 1;
-        let content_size = self.get_content_size(size, show_tab, self.show_bookmark);
-
-        let hidpi_scale_factor = Scale::new(self.scale_factor() as f32);
-        // let size = content_size.size().to_f32() / hidpi_scale_factor;
-
-        let delegate = WindowWebViewDelegate {
-            verso: verso.clone(),
-            window_id: self.id(),
-        };
+    /// Insert a Servo WebView as an active browser tab.
+    fn append_webview_tab(&mut self, webview: servo::WebView) {
         if let Some(active_tab) = self.tab_manager.current_tab() {
             active_tab.webview().set_focused(false);
             active_tab.webview().hide();
@@ -539,31 +551,47 @@ impl Window {
             }
         }
 
-        let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
-            .url(initial_url)
-            .hidpi_scale_factor(hidpi_scale_factor)
-            .delegate(Rc::new(delegate))
-            .build();
+        let show_tab = self.tab_manager.count() >= 1;
+        let content_size = self.get_content_size(self.size(), show_tab, self.show_bookmark);
+        webview.resize(content_size);
         webview.show();
         webview.set_focused(self.window.has_focus());
+
+        if let Some(panel) = &self.panel {
+            let cmd = format!(
+                "window.navbar.addTab({}, true);",
+                serde_json::to_string(&webview.id()).expect("WebViewId must serialize"),
+            );
+            panel.webview.evaluate_javascript(cmd, |result| {
+                if let Err(error) = result {
+                    log::debug!("Failed to add tab to panel: {error:?}");
+                }
+            });
+        }
+
+        let webview_id = webview.id();
+        log::debug!("Verso Window {:?} adds webview {}", self.id(), webview_id);
+        self.tab_manager.append_tab(webview, true);
+        self.focused_webview_id = Some(webview_id);
+        self.window.request_redraw();
+    }
+
+    /// Create a new webview and send the constellation message to load the initial URL.
+    pub fn create_tab(&mut self, verso: &Rc<Verso>, initial_url: url::Url) {
+        let delegate = WindowWebViewDelegate {
+            verso: verso.clone(),
+            window_id: self.id(),
+        };
+        let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
+            .url(initial_url)
+            .hidpi_scale_factor(Scale::new(self.scale_factor() as f32))
+            .delegate(Rc::new(delegate))
+            .build();
 
         if let Some(zoom_level) = verso.config.zoom_level {
             webview.set_page_zoom(zoom_level);
         }
-        webview.resize(content_size);
-        if let Some(panel) = &self.panel {
-            let cmd: String = format!(
-                "window.navbar.addTab('{}', {})",
-                serde_json::to_string(&webview.id()).unwrap(),
-                true,
-            );
-            panel.webview.evaluate_javascript(cmd, |_| {});
-        }
-
-        log::debug!("Verso Window {:?} adds webview {}", self.id(), webview.id());
-        let webview_id = webview.id();
-        self.tab_manager.append_tab(webview, true);
-        self.focused_webview_id = Some(webview_id);
+        self.append_webview_tab(webview);
     }
 
     /// Close a tab
