@@ -2,8 +2,8 @@ use std::{cell::Cell, collections::HashMap, ops::Deref, rc::Rc};
 
 use embedder_traits::{MouseButtonEvent, MouseMoveEvent, Notification};
 use servo::{
-    Code, Cursor, DeviceIntPoint, DeviceIntSize, DevicePoint, DeviceVector2D, GenericSender,
-    InputEvent, MouseButton,
+    Code, Cursor, DeviceIntPoint, DeviceIntSize, DevicePoint, DeviceVector2D, InputEvent,
+    MouseButton,
     MouseButtonAction, WebResourceResponseMsg, WheelMode,
 };
 use servo_base::id::WebViewId;
@@ -418,6 +418,60 @@ impl WebViewDelegate for WindowWebViewDelegate {
             window.ime_control_id = None;
             window.hide_ime();
         }
+    }
+
+    fn load_web_resource(
+        &self,
+        webview: servo::WebView,
+        load: servo::webview_delegate::WebResourceLoad,
+    ) {
+        let request_url = match url::Url::parse(load.request().url.as_str()) {
+            Ok(url) => url,
+            Err(error) => {
+                log::warn!("Servo supplied an invalid resource URL: {error}");
+                return;
+            }
+        };
+        let request = match http::Request::builder()
+            .method(http::Method::GET)
+            .uri(request_url.as_str())
+            .body(Vec::new())
+        {
+            Ok(request) => request,
+            Err(error) => {
+                log::warn!("Failed to build intercepted resource request: {error}");
+                return;
+            }
+        };
+
+        let request_id = uuid::Uuid::new_v4();
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+        let Some(pending_requests) = window
+            .event_listeners
+            .on_web_resource_requested
+            .as_mut()
+        else {
+            return;
+        };
+
+        pending_requests.insert(request_id, (request_url, load));
+        if let Some(sender) = &self.verso.to_controller_sender {
+            if let Err(error) = sender.send(ToControllerMessage::OnWebResourceRequested(
+                versoview_messages::WebResourceRequest {
+                    id: request_id,
+                    request,
+                },
+            )) {
+                log::error!("Failed to send web resource request to controller: {error}");
+                pending_requests.remove(&request_id);
+            }
+        } else {
+            pending_requests.remove(&request_id);
+        }
+        let _webview_id = webview.id();
     }
 
     fn request_navigation(&self, webview: servo::WebView, request: NavigationRequest) {
