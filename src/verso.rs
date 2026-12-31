@@ -10,7 +10,6 @@ use paint_api::{CrossProcessPaintApi, PaintMessage, PaintProxy};
 use servo_base::{
     generic_channel::GenericCallback, generic_channel::RoutedReceiver, id::WebViewId,
 };
-use servo_constellation_traits::EmbedderToConstellationMessage;
 use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 //use net::resource_thread;
 //use script::JSEngineSetup;
@@ -368,13 +367,10 @@ impl Verso {
             ToVersoMessage::ListenToOnNavigationStarting => {
                 window.event_listeners.on_navigation_starting = true;
             }
-            ToVersoMessage::OnNavigationStartingResponse(id, allow) => {
-                match bincode::deserialize(&id) {
-                    Ok(request_id) => self.servo
-                        .constellation_proxy()
-                        .send(EmbedderToConstellationMessage::AllowNavigationResponse(request_id, allow)),
-                    Err(error) => log::error!("Invalid navigation response identifier: {error}"),
-                }
+            ToVersoMessage::OnNavigationStartingResponse(_, _) => {
+                log::warn!(
+                    "Navigation approval responses are not yet wired to Servo 0.9 WebViewDelegate"
+                );
             }
             ToVersoMessage::ExecuteScript(js) => {
                 if let Some(webview) = webview {
