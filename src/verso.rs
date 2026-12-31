@@ -1,7 +1,7 @@
 use crossbeam_channel::Sender;
 use ipc_channel::ipc::{self, IpcSender};
 use ipc_channel::router::ROUTER;
-use servo::{EventLoopWaker, UserContentManager, WebResourceResponse, WebResourceResponseMsg};
+use servo::{EventLoopWaker, UserContentManager, WebResourceResponse};
 
 use servo_constellation_traits::EmbedderToConstellationMessage;
 
@@ -383,27 +383,20 @@ impl Verso {
                     .replace(HashMap::new());
             }
             ToVersoMessage::WebResourceRequestResponse(response) => {
-                if let Some((url, sender)) = window
+                if let Some((url, load)) = window
                     .event_listeners
                     .on_web_resource_requested
                     .as_mut()
-                    .and_then(|senders| senders.remove(&response.id))
+                    .and_then(|requests| requests.remove(&response.id))
                 {
                     if let Some(response) = response.response {
-                        let _ = sender
-                            .send(WebResourceResponseMsg::Start(
-                                WebResourceResponse::new(url)
-                                    .headers(response.headers().clone())
-                                    .status_code(response.status()),
-                            ))
-                            .and_then(|_| {
-                                sender.send(WebResourceResponseMsg::SendBodyData(
-                                    response.into_body(),
-                                ))
-                            })
-                            .and_then(|_| sender.send(WebResourceResponseMsg::FinishLoad));
-                    } else {
-                        let _ = sender.send(WebResourceResponseMsg::DoNotIntercept);
+                        let mut intercepted = load.intercept(
+                            WebResourceResponse::new(url)
+                                .headers(response.headers().clone())
+                                .status_code(response.status()),
+                        );
+                        intercepted.send_body_data(response.into_body());
+                        intercepted.finish();
                     }
                 }
             }
