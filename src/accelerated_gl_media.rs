@@ -36,39 +36,47 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
     use surfman::multi::device::Device;
 
     let api = gl_api(&device, &context);
-    let Some(media_context) = (match (&*device, &*context) {
+    let Some(native_context) = (match (&*device, &*context) {
         (Device::Default(Device::Default(device)), Context::Default(Context::Default(context))) => {
-            Some(MediaGlContext::Egl(
-                device.native_context(context).egl_context as usize,
-            ))
+            Some(device.native_context(context).egl_context as usize)
         }
         (
             Device::Default(Device::Alternate(device)),
             Context::Default(Context::Alternate(context)),
-        ) => Some(MediaGlContext::Egl(
-            device.native_context(context).egl_context as usize,
-        )),
+        ) => Some(device.native_context(context).egl_context as usize),
         _ => None,
     }) else {
         log::debug!("Skipping accelerated media setup: Surfman context is not EGL-backed");
         return;
     };
+    if native_context == 0 {
+        log::debug!("Skipping accelerated media setup: Surfman returned an invalid EGL context");
+        return;
+    }
 
-    let Some(media_display) = (match device.connection() {
-        Connection::Default(Connection::Default(connection)) => Some(MediaNativeDisplay::Egl(
-            connection.native_connection().0 as usize,
-        )),
-        Connection::Default(Connection::Alternate(connection)) => Some(MediaNativeDisplay::Egl(
-            connection.native_connection().egl_display as usize,
-        )),
+    let Some(native_display) = (match device.connection() {
+        Connection::Default(Connection::Default(connection)) => {
+            Some(connection.native_connection().0 as usize)
+        }
+        Connection::Default(Connection::Alternate(connection)) => {
+            Some(connection.native_connection().egl_display as usize)
+        }
         _ => None,
     }) else {
         log::debug!("Skipping accelerated media setup: Surfman display is unsupported");
         return;
     };
+    if native_display == 0 {
+        log::debug!("Skipping accelerated media setup: Surfman returned an invalid EGL display");
+        return;
+    }
 
     INITIALIZE_GL_MEDIA.call_once(|| {
-        Servo::initialize_gl_accelerated_media(media_display, api, media_context);
+        Servo::initialize_gl_accelerated_media(
+            MediaNativeDisplay::Egl(native_display),
+            api,
+            MediaGlContext::Egl(native_context),
+        );
     });
 }
 
