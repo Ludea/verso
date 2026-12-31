@@ -490,17 +490,17 @@ impl WebViewDelegate for WindowWebViewDelegate {
                     .show();
 
                 match dialog {
-                    servo::webview_delegate::SimpleDialog::Alert(_) => dialog.confirm(),
-                    servo::webview_delegate::SimpleDialog::Confirm(_) => {
+                    servo::webview_delegate::SimpleDialog::Alert(alert) => alert.confirm(),
+                    servo::webview_delegate::SimpleDialog::Confirm(confirm) => {
                         if result == rfd::MessageDialogResult::Ok {
-                            dialog.confirm();
+                            confirm.confirm();
                         } else {
-                            dialog.dismiss();
+                            confirm.dismiss();
                         }
                     }
-                    servo::webview_delegate::SimpleDialog::Prompt(_) => {
+                    servo::webview_delegate::SimpleDialog::Prompt(prompt) => {
                         log::warn!("JavaScript prompt() is not supported by the native dialog backend");
-                        dialog.dismiss();
+                        prompt.dismiss();
                     }
                 }
             }
