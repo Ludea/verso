@@ -158,6 +158,7 @@ impl WebViewDelegate for PanelWebViewDelegate {
                     window!(self).panel.as_ref().unwrap().initial_url.clone(),
                 );
             }
+            LoadStatus::Stopped => {}
         }
     }
 }
@@ -539,9 +540,9 @@ impl Window {
                 /* handle mouse events */
 
                 let button: MouseButton = match button {
-                    winit::event::MouseButton::Left => MouseButton::Left,
-                    winit::event::MouseButton::Right => MouseButton::Right,
-                    winit::event::MouseButton::Middle => MouseButton::Middle,
+                    winit::event::MouseButton::Left => MouseButton::Primary,
+                    winit::event::MouseButton::Right => MouseButton::Secondary,
+                    winit::event::MouseButton::Middle => MouseButton::Auxiliary,
                     winit::event::MouseButton::Back => MouseButton::Back,
                     winit::event::MouseButton::Forward => MouseButton::Forward,
                     winit::event::MouseButton::Other(value) => MouseButton::Other(*value),
