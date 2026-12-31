@@ -440,11 +440,10 @@ impl Window {
                 if self.window.has_focus() {
                     self.resizing = true;
                 }
-                // let size = Size2D::new(size.width, size.height);
-                // compositor.resize(size.to_f32(), self);
+                self.resize_webviews(*size);
             }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                // compositor.on_scale_factor_event(*scale_factor as f32, self);
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.resize_webviews(self.window.inner_size());
             }
             WindowEvent::CursorEntered { .. } => {
                 // compositor.swap_current_window(self);
@@ -469,14 +468,7 @@ impl Window {
                 self.hovering_webview = target_webview;
 
                 if last_hovering_webview != target_webview {
-                    if let Some(last_hovering_webview) = last_hovering_webview {
-                        // forward_input_event(
-                        //     compositor,
-                        //     last_hovering_webview,
-                        //     sender,
-                        //     InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
-                        // );
-                    }
+                    self.window.request_redraw();
                 }
 
                 // handle Windows and Linux non-decoration window resize cursor
@@ -545,7 +537,7 @@ impl Window {
                     Point2D::new(center.x as f32, center.y as f32),
                 );
             }
-            WindowEvent::MouseWheel { delta, phase, .. } => {
+            WindowEvent::MouseWheel { delta, .. } => {
                 let point = match self.mouse_position.get() {
                     Some(point) => point,
                     None => {
@@ -612,7 +604,7 @@ impl Window {
             //     );
             // }
             WindowEvent::ModifiersChanged(modifier) => self.modifiers_state.set(modifier.state()),
-            WindowEvent::Ime(event) => {
+            WindowEvent::Ime(_) => {
                 // let webview_id = match self.focused_webview_id {
                 //     Some(webview_id) => webview_id,
                 //     None => {
