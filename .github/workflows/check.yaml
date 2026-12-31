@@ -60,11 +60,6 @@ jobs:
           gst-inspect-1.0 glsinkbin
           gst-inspect-1.0 glupload
 
-      - name: Verify GStreamer GL elements
-        run: |
-          gst-inspect-1.0 glsinkbin
-          gst-inspect-1.0 glupload
-
       - name: Check
         run: cargo check
   check-windows:
@@ -170,6 +165,11 @@ jobs:
           sudo installer -pkg develop.pkg -target /
           echo "/Library/Frameworks/GStreamer.framework/Versions/1.0/bin" >> "$GITHUB_PATH"
           echo "PKG_CONFIG_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
+      - name: Verify GStreamer GL elements
+        run: |
+          gst-inspect-1.0 glsinkbin
+          gst-inspect-1.0 glupload
 
       - name: Check
         run: cargo check
