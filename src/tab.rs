@@ -292,6 +292,7 @@ pub struct TabHistory {
 }
 
 /// Tab manager errors.
+#[derive(Debug)]
 pub enum TabManagerErr {
     /// Index out of bounds.
     IndexOutOfBounds,
