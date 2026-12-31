@@ -1,6 +1,8 @@
 use ipc_channel::ipc::{self, IpcSender};
 use ipc_channel::router::ROUTER;
+use crossbeam_channel::Sender;
 use servo::{EventLoopWaker, UserContentManager, WebResourceResponse};
+use servo_constellation_traits::EmbedderToConstellationMessage;
 
 use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 //use net::resource_thread;
@@ -29,6 +31,16 @@ pub struct Verso {
     pending_navigation_requests: RefCell<HashMap<uuid::Uuid, NavigationRequest>>,
     // bookmark_manager: BookmarkManager,
     // servo_delegate: VersoServoDelegate,
+}
+
+pub(crate) fn send_to_constellation(
+    sender: &Sender<EmbedderToConstellationMessage>,
+    message: EmbedderToConstellationMessage,
+) {
+    let variant_name: &str = (&message).into();
+    if let Err(error) = sender.send(message) {
+        log::warn!("Sending {variant_name} to constellation failed: {error:?}");
+    }
 }
 
 struct VersoServoDelegate;
@@ -281,6 +293,10 @@ impl Verso {
         // }
 
         self.handle_servo_messages(event_loop);
+    }
+
+    pub(crate) fn to_controller_sender(&self) -> Option<&IpcSender<ToControllerMessage>> {
+        self.to_controller_sender.as_ref()
     }
 
     pub(crate) fn handle_navigation_request(&self, window_id: WindowId, request: NavigationRequest) {
