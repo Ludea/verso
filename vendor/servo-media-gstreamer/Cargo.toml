@@ -4,7 +4,7 @@ version = "0.9.0"
 edition = "2024"
 license = "MPL-2.0"
 repository = "https://github.com/servo/servo"
-description = "Servo's GStreamer media backend with Windows EGL texture interop"
+description = "Servo's GStreamer media backend with native desktop GL texture interop"
 
 [lib]
 name = "servo_media_gstreamer"
