@@ -84,7 +84,7 @@ jobs:
             if ($actualHash -ne $expectedHash) {
               throw "SHA-256 verification failed for $package"
             }
-            $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "INSTALLDIR=$root", "ADDLOCAL=ALL", "/qn", "/norestart") -Wait -PassThru
+            $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "ADDLOCAL=ALL", "/qn", "/norestart") -Wait -PassThru
             if ($process.ExitCode -notin @(0, 3010)) {
               throw "GStreamer installation failed with exit code $($process.ExitCode)"
             }
