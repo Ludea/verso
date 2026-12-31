@@ -13,7 +13,7 @@ use servo_base::{
 use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 //use net::resource_thread;
 //use script::JSEngineSetup;
-use servo::{AllowOrDenyRequest, Servo, ServoBuilder, ServoDelegate, ServoError};
+use servo::{AllowOrDenyRequest, NavigationRequest, Servo, ServoBuilder, ServoDelegate, ServoError};
 use versoview_messages::{PositionType, SizeType, ToControllerMessage, ToVersoMessage};
 use winit::{
     event::WindowEvent,
@@ -34,6 +34,7 @@ pub struct Verso {
     // embedder_receiver: Receiver<EmbedderMsg>,
     // webdriver_receiver: Option<Receiver<WebDriverCommandMsg>>,
     pub(crate) config: Config,
+    pending_navigation_requests: RefCell<HashMap<uuid::Uuid, NavigationRequest>>,
     // bookmark_manager: BookmarkManager,
     // servo_delegate: VersoServoDelegate,
 }
@@ -111,6 +112,7 @@ impl Verso {
             // embedder_receiver,
             // webdriver_receiver,
             config,
+            pending_navigation_requests: RefCell::new(HashMap::new()),
             // bookmark_manager: BookmarkManager::new(),
         });
 
@@ -329,6 +331,52 @@ impl Verso {
         self.handle_servo_messages(event_loop);
     }
 
+    fn handle_navigation_request(&self, request: NavigationRequest) {
+        let window_id = self
+            .windows
+            .borrow()
+            .iter()
+            .find_map(|(window_id, window)| {
+                window.event_listeners.on_navigation_starting.then_some(*window_id)
+            });
+
+        let Some(window_id) = window_id else {
+            request.allow();
+            return;
+        };
+
+        let Some(sender) = self.to_controller_sender.as_ref() else {
+            request.allow();
+            return;
+        };
+
+        let request_id = uuid::Uuid::new_v4();
+        let url = request.url.clone();
+        self.pending_navigation_requests
+            .borrow_mut()
+            .insert(request_id, request);
+
+        if let Err(error) = sender.send(ToControllerMessage::OnNavigationStarting(request_id, url)) {
+            log::error!("Failed to notify controller about navigation: {error}");
+            if let Some(request) = self.pending_navigation_requests.borrow_mut().remove(&request_id) {
+                request.allow();
+            }
+        }
+    }
+
+    fn respond_to_navigation_request(&self, request_id: uuid::Uuid, allow: bool) {
+        let Some(request) = self.pending_navigation_requests.borrow_mut().remove(&request_id) else {
+            log::warn!("Received a response for an unknown navigation request: {request_id}");
+            return;
+        };
+
+        if allow {
+            request.allow();
+        } else {
+            request.deny();
+        }
+    }
+
     /// Handle message came from webview controller.
     pub fn handle_incoming_webview_message(
         self: &mut Rc<Self>,
@@ -367,10 +415,8 @@ impl Verso {
             ToVersoMessage::ListenToOnNavigationStarting => {
                 window.event_listeners.on_navigation_starting = true;
             }
-            ToVersoMessage::OnNavigationStartingResponse(_, _) => {
-                log::warn!(
-                    "Navigation approval responses are not yet wired to Servo 0.9 WebViewDelegate"
-                );
+            ToVersoMessage::OnNavigationStartingResponse(request_id, allow) => {
+                self.respond_to_navigation_request(request_id, allow);
             }
             ToVersoMessage::ExecuteScript(js) => {
                 if let Some(webview) = webview {
