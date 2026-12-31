@@ -444,6 +444,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
                     control.input_method_type(),
                     control.position(),
                     show_bookmark,
+                    control.allow_virtual_keyboard(),
                 );
             }
             EmbedderControl::FilePicker(mut picker) => {
@@ -1401,13 +1402,14 @@ impl Window {
         input_method_type: embedder_traits::InputMethodType,
         position: euclid::Box2D<i32, webrender_api::units::DevicePixel>,
         show_bookmark: bool,
+        allow_virtual_keyboard: bool,
     ) {
         let purpose = match input_method_type {
             embedder_traits::InputMethodType::Password => winit::window::ImePurpose::Password,
             _ => winit::window::ImePurpose::Normal,
         };
         self.window.set_ime_purpose(purpose);
-        self.window.set_ime_allowed(true);
+        self.window.set_ime_allowed(allow_virtual_keyboard);
         let mut height: f64 = PANEL_HEIGHT + PANEL_PADDING;
         if self.tab_manager.count() > 1 {
             height += TAB_HEIGHT;
