@@ -14,7 +14,8 @@ use keyboard_types::{KeyState, KeyboardEvent, Modifiers};
 use notify_rust::Image;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{
-    LoadStatus, NavigationRequest, RenderingContext, Scroll, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
+    EmbedderControl, EmbedderControlId, LoadStatus, NavigationRequest, RenderingContext, Scroll,
+    WebViewBuilder, WebViewDelegate, WindowRenderingContext,
 };
 #[cfg(any(linux, target_os = "windows"))]
 use winit::window::ResizeDirection;
@@ -84,6 +85,7 @@ pub struct Window {
     /// Window tabs manager
     pub(crate) tab_manager: TabManager,
     pub(crate) focused_webview_id: Option<WebViewId>,
+    ime_control_id: Option<EmbedderControlId>,
     // /// Window-wide menu. e.g. context menu(Wayland) and browsing history menu.
     // pub(crate) webview_menu: Option<Box<dyn WebViewMenu>>,
     /// Show the bookmark bar or not
@@ -253,6 +255,43 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
+    fn show_embedder_control(&self, webview: servo::WebView, control: EmbedderControl) {
+        let EmbedderControl::InputMethod(control) = control else {
+            return;
+        };
+
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+        if window.tab_manager.current_tab_id() != Some(webview.id()) {
+            return;
+        }
+
+        let show_bookmark = window.show_bookmark;
+        window.ime_control_id = Some(control.id());
+        window.show_ime(
+            control.input_method_type(),
+            Some((
+                control.text(),
+                control.insertion_point().unwrap_or_default() as i32,
+            )),
+            control.multiline(),
+            control.position(),
+            show_bookmark,
+        );
+    }
+
+    fn hide_embedder_control(&self, _webview: servo::WebView, control_id: EmbedderControlId) {
+        let mut windows = self.verso.windows.borrow_mut();
+        if let Some(window) = windows.get_mut(&self.window_id)
+            && window.ime_control_id == Some(control_id)
+        {
+            window.ime_control_id = None;
+            window.hide_ime();
+        }
+    }
+
     fn request_navigation(&self, _webview: servo::WebView, request: NavigationRequest) {
         self.verso.handle_navigation_request(self.window_id, request);
     }
@@ -363,6 +402,7 @@ impl Window {
             resizing: false,
             tab_manager: TabManager::new(),
             focused_webview_id: None,
+            ime_control_id: None,
             // webview_menu: None,
             show_bookmark: false,
         }
