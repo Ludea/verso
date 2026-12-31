@@ -13,6 +13,7 @@ use byte_slice_cast::AsSliceOf;
 use glib;
 use glib::prelude::*;
 use gstreamer;
+use gstreamer::prelude::*;
 use gstreamer_app;
 use gstreamer_play;
 use gstreamer_play::prelude::*;
