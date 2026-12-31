@@ -204,7 +204,8 @@ impl Verso {
 
     /// Handle message came from Servo.
     pub fn handle_servo_messages(self: &mut Rc<Self>, event_loop: &ActiveEventLoop) {
-        let should_shutdown = self.servo.spin_event_loop();
+        self.servo.spin_event_loop();
+        let should_shutdown = false;
 
         // Only handle incoming embedder messages if the compositor hasn't already started shutting down.
         // while let Ok(msg) = self.embedder_receiver.try_recv() {
@@ -266,7 +267,7 @@ impl Verso {
             EmbedderMsg::InputEventsHandled(webview_id, ..) => Some(webview_id),
             EmbedderMsg::AccessibilityTreeUpdate(webview_id, ..) => Some(webview_id),
             EmbedderMsg::SetCursor(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::NewFavicon(webview_id, ..) => Some(webview_id),
+            EmbedderMsg::SetFavicon(webview_id, ..) => Some(webview_id),
             EmbedderMsg::NotifyFullscreenStateChanged(webview_id, ..) => Some(webview_id),
             EmbedderMsg::NotifyLoadStatusChanged(webview_id, ..) => Some(webview_id),
             EmbedderMsg::GetSelectedBluetoothDevice(webview_id, ..) => Some(webview_id),
@@ -696,7 +697,7 @@ fn create_paint_channel(
     let event_loop_waker_clone = event_loop_waker.clone();
     // This callback is equivalent to `PaintProxy::send`
     let result_callback =
-        move |msg: Result<PaintMessage, servo_media_player::ipc_channel::IpcError>| {
+        move |msg: Result<PaintMessage, ipc_channel::IpcError>| {
             if let Err(err) = sender_clone.send(msg) {
                 log::warn!("Failed to send response ({:?}).", err);
             }
