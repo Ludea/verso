@@ -7,6 +7,7 @@ use servo::{
 };
 
 use paint_api::{CrossProcessPaintApi, PaintMessage, PaintProxy};
+use servo_constellation_traits::EmbedderToConstellationMessage;
 use servo_base::{
     generic_channel::GenericCallback, generic_channel::RoutedReceiver, id::WebViewId,
 };
@@ -331,7 +332,7 @@ impl Verso {
         self.handle_servo_messages(event_loop);
     }
 
-    fn handle_navigation_request(&self, window_id: WindowId, request: NavigationRequest) {
+    pub(crate) fn handle_navigation_request(&self, window_id: WindowId, request: NavigationRequest) {
         let should_notify = self
             .windows
             .borrow()
