@@ -356,11 +356,16 @@ impl Window {
             verso: verso.clone(),
             window_id: self.id(),
         };
+        if let Some(active_tab) = self.tab_manager.current_tab() {
+            active_tab.webview().set_focused(false);
+        }
+
         let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
             .url(initial_url)
             .hidpi_scale_factor(hidpi_scale_factor)
             .delegate(Rc::new(delegate))
             .build();
+        webview.set_focused(self.window.has_focus());
 
         if let Some(zoom_level) = verso.config.zoom_level {
             webview.set_page_zoom(zoom_level);
@@ -422,8 +427,7 @@ impl Window {
     pub fn handle_winit_window_event(
         &mut self,
         verso: &Rc<Verso>,
-        event: &winit::event::WindowEvent,
-    ) {
+        event: &winit::event::WindowEvent,    ) {
         match event {
             WindowEvent::Resized(size) => self.resize_webviews(*size),
             WindowEvent::ScaleFactorChanged { .. } => {
@@ -897,8 +901,7 @@ impl Window {
                 Image::from_rgba(
                     icon.metadata.width as i32,
                     icon.metadata.height as i32,
-                    icon.bytes.to_vec(),
-                )
+                    icon.bytes.to_vec(),                )
                 .ok()
             }) {
                 display_notification.image_data(icon_image);
