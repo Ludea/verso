@@ -17,6 +17,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: write
+
 jobs:
   check-linux:
     runs-on: ubuntu-22.04
@@ -54,13 +57,18 @@ jobs:
 
       - name: Check
         run: cargo check
-      - name: Export resolved Cargo.lock
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: resolved-cargo-lock-linux
-          path: Cargo.lock
-          if-no-files-found: error
+      - name: Commit resolved Cargo.lock
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "chore: update Cargo.lock for Servo 0.9"
+          git push origin "HEAD:${GITHUB_HEAD_REF}"
 
   check-windows:
     runs-on: windows-latest
