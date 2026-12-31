@@ -85,7 +85,14 @@ driver). Check the available decoder elements with:
 
 ```sh
 gst-inspect-1.0 va
+gst-inspect-1.0 glsinkbin
+gst-inspect-1.0 glupload
 ```
+
+The `glsinkbin` and `glupload` elements are required for Servo's Unix GL
+renderer. If `glsinkbin` is unavailable, Servo Media cannot create that renderer
+and falls back to its regular CPU-mapped video path even if a hardware decoder
+is installed.
 
 Flatpak runs in a separate runtime: host GStreamer plugins are not automatically
 visible inside the sandbox. The manifest grants DRI access, but hardware
