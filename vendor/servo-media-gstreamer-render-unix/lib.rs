@@ -59,6 +59,7 @@ impl RenderUnix {
         // Check that we actually have the elements that we
         // need to make this work.
         gstreamer::ElementFactory::find("glsinkbin")?;
+        gstreamer::ElementFactory::find("glupload")?;
 
         let display_native = app_gl_context.get_native_display();
         let gl_context = app_gl_context.get_gl_context();
@@ -282,7 +283,7 @@ impl Render for RenderUnix {
             .dynamic_cast::<gstreamer::Bin>()
             .unwrap()
             .iterate_elements();
-        *self.gl_upload.lock().unwrap() = loop {
+        let gl_upload = loop {
             match iter.next() {
                 Ok(Some(element)) => {
                     if "glupload" == element.factory().unwrap().name() {
@@ -293,6 +294,12 @@ impl Render for RenderUnix {
                 _ => break None,
             }
         };
+        let Some(gl_upload) = gl_upload else {
+            return Err(PlayerError::Backend(
+                "glsinkbin did not expose the required glupload element".to_owned(),
+            ));
+        };
+        *self.gl_upload.lock().unwrap() = Some(gl_upload);
 
         Ok(())
     }
