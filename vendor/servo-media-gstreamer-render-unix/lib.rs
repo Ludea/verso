@@ -145,12 +145,20 @@ impl RenderUnix {
                 if let Err(error) = app_context.fill_info() {
                     gstreamer::warning!(
                         cat,
-                        "Couldn't fill the wrapped app GL context: {}",
+                        "Couldn't fill the wrapped app GL context; falling back to CPU video frames: {}",
                         error
                     );
+                    return None;
                 }
+                let Some(display) = display else {
+                    gstreamer::warning!(
+                        cat,
+                        "Wrapped app GL context has no matching display; falling back to CPU video frames"
+                    );
+                    return None;
+                };
                 Some(RenderUnix {
-                    display: display.unwrap(),
+                    display,
                     app_context,
                     gst_context: Arc::new(Mutex::new(None)),
                     gl_upload: Arc::new(Mutex::new(None)),
