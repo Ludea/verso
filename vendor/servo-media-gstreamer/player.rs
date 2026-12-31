@@ -560,8 +560,13 @@ impl GStreamerPlayer {
             if let Some(factory) = element.factory() {
                 if let Some(class) = factory.metadata("klass") {
                     if class.contains("Decoder") {
+                        let acceleration = if class.contains("Hardware") {
+                            "hardware"
+                        } else {
+                            "non-hardware-classified"
+                        };
                         log::info!(
-                            "GStreamer selected decoder element: {} ({class}) in bin {} (root {})",
+                            "GStreamer selected {acceleration} decoder element: {} ({class}) in bin {} (root {})",
                             factory.name(),
                             bin.name(),
                             root.name()
