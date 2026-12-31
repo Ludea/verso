@@ -117,7 +117,7 @@ plugins. Verso patches Servo Media 0.9 so its GL texture renderer can use the
 native Surfman context on all three desktop platforms:
 
 - Linux: EGL contexts from Wayland and X11.
-- Windows: WGL, with Surfman's D3D11 interop device.
+- Windows: WGL using Surfman's native HGLRC context.
 - macOS: CGL.
 
 The renderer requires GStreamer's `glsinkbin` and `glupload` elements. Verso
