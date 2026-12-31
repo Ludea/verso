@@ -120,7 +120,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
-    fn notify_animating_changed(&self, _webview: servo::WebView) {
+    fn notify_animating_changed(&self, _webview: servo::WebView, _animating: bool) {
         if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
             window.window.request_redraw();
         }
