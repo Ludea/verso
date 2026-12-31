@@ -10,8 +10,6 @@ use webrender_api::units::{DeviceRect, DeviceSize};
 //use servo_em::{EmbedderMsg};
 use euclid::{Point2D, Scale, Size2D};
 use keyboard_types::{KeyState, KeyboardEvent, Modifiers};
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-use muda::{MenuEvent, MenuEventReceiver};
 #[cfg(linux)]
 use notify_rust::Image;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -83,9 +81,6 @@ pub struct Window {
     modifiers_state: Cell<ModifiersState>,
     /// State to indicate if the window is resizing.
     pub(crate) resizing: bool,
-    /// Global menu event receiver for muda crate
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    pub(crate) menu_event_receiver: MenuEventReceiver,
     /// Window tabs manager
     pub(crate) tab_manager: TabManager,
     pub(crate) focused_webview_id: Option<WebViewId>,
@@ -225,8 +220,6 @@ impl Window {
             hovering_webview: None,
             modifiers_state: Cell::new(ModifiersState::default()),
             resizing: false,
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            menu_event_receiver: MenuEvent::receiver().clone(),
             tab_manager: TabManager::new(),
             focused_webview_id: None,
             // webview_menu: None,
