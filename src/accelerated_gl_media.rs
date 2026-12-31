@@ -12,10 +12,11 @@ use surfman::{Context, Device};
 ///
 /// This is called from `Window::new`, before `ServoBuilder::build` creates the
 /// media backend and the first WebView. The context must remain alive afterward.
-/// Servo Media currently accepts EGL and GLX contexts. Surfman's default Linux
-/// backend is Wayland/EGL, so obtain the current EGL handles from Surfman's
-/// public native-context APIs. Other platforms keep the regular GStreamer
-/// memory-mapped video path until Servo Media exposes a compatible GL API.
+/// Servo Media's Unix renderer uses GStreamer GL and exports frames as texture
+/// IDs for WebRender external images. Verso currently supplies EGL handles from
+/// Surfman's Linux Wayland backend through its public native-context APIs.
+/// Other platforms keep the regular GStreamer memory-mapped video path until
+/// Verso provides a compatible native GL context there.
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: RefMut<'_, Context>) {
     use servo::{MediaGlApi, MediaGlContext, MediaNativeDisplay, Servo};
