@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use std::cell::RefMut;
+use std::{cell::RefMut, sync::Once};
+
+static INITIALIZE_GL_MEDIA: Once = Once::new();
 
 use surfman::{Context, Device};
 
@@ -39,7 +41,9 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
         .expect("Surfman EGL display must be current before initializing Servo media");
     let display = MediaNativeDisplay::Egl(native_connection.0 as usize);
 
-    Servo::initialize_gl_accelerated_media(display, api, gl_context);
+    INITIALIZE_GL_MEDIA.call_once(|| {
+        Servo::initialize_gl_accelerated_media(display, api, gl_context);
+    });
 }
 
 /// Servo Media's public GL context API currently has no WGL, CGL or Metal
