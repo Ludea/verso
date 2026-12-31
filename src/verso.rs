@@ -331,19 +331,17 @@ impl Verso {
         self.handle_servo_messages(event_loop);
     }
 
-    fn handle_navigation_request(&self, request: NavigationRequest) {
-        let window_id = self
+    fn handle_navigation_request(&self, window_id: WindowId, request: NavigationRequest) {
+        let should_notify = self
             .windows
             .borrow()
-            .iter()
-            .find_map(|(window_id, window)| {
-                window.event_listeners.on_navigation_starting.then_some(*window_id)
-            });
+            .get(&window_id)
+            .is_some_and(|window| window.event_listeners.on_navigation_starting);
 
-        let Some(window_id) = window_id else {
+        if !should_notify {
             request.allow();
             return;
-        };
+        }
 
         let Some(sender) = self.to_controller_sender.as_ref() else {
             request.allow();
