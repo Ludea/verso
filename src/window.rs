@@ -6,6 +6,7 @@ use servo::{
     MouseButton,
     MouseButtonAction, WheelMode,
 };
+use versoview_messages::ToControllerMessage;
 use servo_base::id::WebViewId;
 use webrender_api::units::{DeviceIntRect, DeviceRect, DeviceSize};
 //use servo_em::{EmbedderMsg};
@@ -49,7 +50,7 @@ pub(crate) struct EventListeners {
     pub(crate) on_navigation_starting: bool,
     /// An id to request response sender map if the controller wants to get and handle web resource requests
     pub(crate) on_web_resource_requested:
-        Option<HashMap<uuid::Uuid, (url::Url, servo::webview_delegate::WebResourceLoad)>>,
+        Option<HashMap<uuid::Uuid, (url::Url, servo::WebResourceLoad)>>,
     /// This is `true` if the controller wants to get and handle WindowEvent::CloseRequested
     pub(crate) on_close_requested: bool,
 }
@@ -219,48 +220,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
-    fn notify_cursor_changed(&self, webview: servo::WebView, cursor: servo::webview::Cursor) {
-        let cursor = match cursor {
-            servo::webview::Cursor::Image(_) => Cursor::Default,
-            servo::webview::Cursor::Named(named) => match named {
-                servo::NamedCursor::None => Cursor::None,
-                servo::NamedCursor::Default => Cursor::Default,
-                servo::NamedCursor::Pointer => Cursor::Pointer,
-                servo::NamedCursor::ContextMenu => Cursor::ContextMenu,
-                servo::NamedCursor::Help => Cursor::Help,
-                servo::NamedCursor::Progress => Cursor::Progress,
-                servo::NamedCursor::Wait => Cursor::Wait,
-                servo::NamedCursor::Cell => Cursor::Cell,
-                servo::NamedCursor::Crosshair => Cursor::Crosshair,
-                servo::NamedCursor::Text => Cursor::Text,
-                servo::NamedCursor::VerticalText => Cursor::VerticalText,
-                servo::NamedCursor::Alias => Cursor::Alias,
-                servo::NamedCursor::Copy => Cursor::Copy,
-                servo::NamedCursor::Move => Cursor::Move,
-                servo::NamedCursor::NoDrop => Cursor::NoDrop,
-                servo::NamedCursor::NotAllowed => Cursor::NotAllowed,
-                servo::NamedCursor::Grab => Cursor::Grab,
-                servo::NamedCursor::Grabbing => Cursor::Grabbing,
-                servo::NamedCursor::EResize => Cursor::EResize,
-                servo::NamedCursor::NResize => Cursor::NResize,
-                servo::NamedCursor::NeResize => Cursor::NeResize,
-                servo::NamedCursor::NwResize => Cursor::NwResize,
-                servo::NamedCursor::SResize => Cursor::SResize,
-                servo::NamedCursor::SeResize => Cursor::SeResize,
-                servo::NamedCursor::SwResize => Cursor::SwResize,
-                servo::NamedCursor::WResize => Cursor::WResize,
-                servo::NamedCursor::EwResize => Cursor::EwResize,
-                servo::NamedCursor::NsResize => Cursor::NsResize,
-                servo::NamedCursor::NeswResize => Cursor::NeswResize,
-                servo::NamedCursor::NwseResize => Cursor::NwseResize,
-                servo::NamedCursor::ColResize => Cursor::ColResize,
-                servo::NamedCursor::RowResize => Cursor::RowResize,
-                servo::NamedCursor::AllScroll => Cursor::AllScroll,
-                servo::NamedCursor::ZoomIn => Cursor::ZoomIn,
-                servo::NamedCursor::ZoomOut => Cursor::ZoomOut,
-            },
-        };
-
+    fn notify_cursor_changed(&self, webview: servo::WebView, cursor: Cursor) {
         let mut windows = self.verso.windows.borrow_mut();
         if let Some(window) = windows.get_mut(&self.window_id)
             && window.tab_manager.current_tab_id() == Some(webview.id())
@@ -395,7 +355,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
     fn request_create_new(
         &self,
         parent_webview: servo::WebView,
-        request: servo::webview_delegate::CreateNewWebViewRequest,
+        request: servo::CreateNewWebViewRequest,
     ) {
         let delegate = WindowWebViewDelegate {
             verso: self.verso.clone(),
@@ -478,7 +438,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
                 }
             }
             EmbedderControl::SimpleDialog(dialog) => {
-                let is_alert = matches!(&dialog, servo::webview_delegate::SimpleDialog::Alert(_));
+                let is_alert = matches!(&dialog, servo::SimpleDialog::Alert(_));
                 let buttons = if is_alert {
                     rfd::MessageButtons::Ok
                 } else {
@@ -564,7 +524,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
         };
 
         pending_requests.insert(request_id, (request_url, load));
-        if let Some(sender) = &self.verso.to_controller_sender {
+        if let Some(sender) = self.verso.to_controller_sender() {
             if let Err(error) = sender.send(ToControllerMessage::OnWebResourceRequested(
                 versoview_messages::WebResourceRequest {
                     id: request_id,
