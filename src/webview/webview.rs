@@ -21,9 +21,6 @@ use crate::{
     window::Window,
 };
 
-#[cfg(linux)]
-use crate::webview::context_menu::ContextMenuUIResponse;
-
 /// A panel is a special web view that focus on controlling states around window.
 /// It could be treated as the control panel or navigation bar of the window depending on usages.
 ///
