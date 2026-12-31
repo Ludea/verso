@@ -118,6 +118,56 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
+    fn notify_cursor_changed(&self, webview: servo::WebView, cursor: servo::webview::Cursor) {
+        let cursor = match cursor {
+            servo::webview::Cursor::Image(_) => Cursor::Default,
+            servo::webview::Cursor::Named(named) => match named {
+                servo::NamedCursor::None => Cursor::None,
+                servo::NamedCursor::Default => Cursor::Default,
+                servo::NamedCursor::Pointer => Cursor::Pointer,
+                servo::NamedCursor::ContextMenu => Cursor::ContextMenu,
+                servo::NamedCursor::Help => Cursor::Help,
+                servo::NamedCursor::Progress => Cursor::Progress,
+                servo::NamedCursor::Wait => Cursor::Wait,
+                servo::NamedCursor::Cell => Cursor::Cell,
+                servo::NamedCursor::Crosshair => Cursor::Crosshair,
+                servo::NamedCursor::Text => Cursor::Text,
+                servo::NamedCursor::VerticalText => Cursor::VerticalText,
+                servo::NamedCursor::Alias => Cursor::Alias,
+                servo::NamedCursor::Copy => Cursor::Copy,
+                servo::NamedCursor::Move => Cursor::Move,
+                servo::NamedCursor::NoDrop => Cursor::NoDrop,
+                servo::NamedCursor::NotAllowed => Cursor::NotAllowed,
+                servo::NamedCursor::Grab => Cursor::Grab,
+                servo::NamedCursor::Grabbing => Cursor::Grabbing,
+                servo::NamedCursor::EResize => Cursor::EResize,
+                servo::NamedCursor::NResize => Cursor::NResize,
+                servo::NamedCursor::NeResize => Cursor::NeResize,
+                servo::NamedCursor::NwResize => Cursor::NwResize,
+                servo::NamedCursor::SResize => Cursor::SResize,
+                servo::NamedCursor::SeResize => Cursor::SeResize,
+                servo::NamedCursor::SwResize => Cursor::SwResize,
+                servo::NamedCursor::WResize => Cursor::WResize,
+                servo::NamedCursor::EwResize => Cursor::EwResize,
+                servo::NamedCursor::NsResize => Cursor::NsResize,
+                servo::NamedCursor::NeswResize => Cursor::NeswResize,
+                servo::NamedCursor::NwseResize => Cursor::NwseResize,
+                servo::NamedCursor::ColResize => Cursor::ColResize,
+                servo::NamedCursor::RowResize => Cursor::RowResize,
+                servo::NamedCursor::AllScroll => Cursor::AllScroll,
+                servo::NamedCursor::ZoomIn => Cursor::ZoomIn,
+                servo::NamedCursor::ZoomOut => Cursor::ZoomOut,
+            },
+        };
+
+        let mut windows = self.verso.windows.borrow_mut();
+        if let Some(window) = windows.get_mut(&self.window_id)
+            && window.tab_manager.current_tab_id() == Some(webview.id())
+        {
+            window.set_cursor_icon(cursor);
+        }
+    }
+
     fn notify_page_title_changed(&self, webview: servo::WebView, title: Option<String>) {
         let mut windows = self.verso.windows.borrow_mut();
         let Some(window) = windows.get_mut(&self.window_id) else {
