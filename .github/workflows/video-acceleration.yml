@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dsherret/rust-toolchain-file@v1
       - name: Install build tools
-        run: scoop install git cmake curl
+        run: choco install cmake curl -y
       - name: Upgrade LLVM
         run: choco upgrade llvm -y
       - name: Verify ANGLE is enabled
