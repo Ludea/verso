@@ -91,9 +91,11 @@ impl GStreamerBackend {
         }
 
         #[cfg(target_os = "linux")]
-        {
-            // Remove the va plugins that have some issues on certain platforms.
-            // When the driver is fixed we will remove this.
+        if std::env::var("VERSO_DISABLE_VAAPI").is_ok_and(|value| {
+            value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("yes")
+        }) {
+            // Keep VA-API available by default. Some older drivers still need
+            // an opt-out while their GStreamer integration is being fixed.
             let registry = gstreamer::Registry::get();
             if let Some(plugin) = registry.find_plugin("va") {
                 registry.remove_plugin(&plugin);
@@ -101,6 +103,7 @@ impl GStreamerBackend {
             if let Some(plugin) = registry.find_plugin("vaapi") {
                 registry.remove_plugin(&plugin);
             }
+            warn!("VA-API GStreamer plugins disabled by VERSO_DISABLE_VAAPI");
         }
 
         // This is a workaround for a race condition in GStreamer. Real fix is
