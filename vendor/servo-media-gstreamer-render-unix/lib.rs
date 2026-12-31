@@ -123,6 +123,15 @@ impl RenderUnix {
                 ),
                 _ => (None, None),
             },
+            GlContext::Wgl(context) => match display_native {
+                NativeDisplay::Headless => RenderUnix::create_wrapped_context(
+                    Some(gstreamer_gl::GLDisplay::new()),
+                    context,
+                    gstreamer_gl::GLPlatform::WGL,
+                    gl_api,
+                ),
+                _ => (None, None),
+            },
             GlContext::Unknown => (None, None),
         };
 
