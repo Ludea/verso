@@ -112,23 +112,47 @@ inside the sandbox with:
 flatpak run --command=sh org.versotile.verso -c 'gst-inspect-1.0 va'
 ```
 
-Hardware decoding is dependent on the GPU, driver, codec/profile, and GStreamer
-plugin versions. On Linux, Verso initializes Servo's Unix OpenGL media renderer:
-GStreamer's `glsinkbin` exports video frames as GL texture IDs, which Servo
-registers with WebRender as external images. This avoids the ordinary CPU-mapped
-frame path when the GL renderer is active, but it does not prove end-to-end
-zero-copy from a hardware decoder: GStreamer may still need to import, convert,
-or copy a decoder buffer depending on the selected elements and driver.
+Hardware decoding depends on the GPU, driver, codec/profile, and installed GStreamer
+plugins. Verso patches Servo Media 0.9 so its GL texture renderer can use the
+native Surfman context on all three desktop platforms:
 
-On Windows, Verso now supplies the active Surfman ANGLE/EGL context and display
-to Servo Media during startup. However, the published Servo Media 0.9 GStreamer
-backend still selects its dummy GL renderer on Windows, so this handle setup
-does not yet enable GPU texture sharing or prove accelerated presentation there.
-The Windows video path must not be described as fully GPU-accelerated until the
-GStreamer backend gains and exercises a Windows GL renderer. macOS currently
-uses GStreamer's regular CPU-mapped presentation path; VideoToolbox may provide
-hardware decoding when its GStreamer integration and the required codecs are
-available, but that is not zero-copy presentation.
+- Linux: EGL contexts from Wayland and X11.
+- Windows: ANGLE/EGL.
+- macOS: CGL.
+
+The renderer requires GStreamer's `glsinkbin` and `glupload` elements. Verso
+checks both before enabling the GL path and logs whether GL texture rendering
+was activated or whether it fell back to CPU-mapped frames. When active,
+GStreamer exports GL texture IDs to Servo/WebRender rather than mapping every
+video frame into CPU memory.
+
+Hardware decoding remains plugin- and driver-dependent. Typical options include
+VA-API or V4L2 on Linux, D3D11 or NVDEC on Windows, and VideoToolbox on macOS.
+GStreamer selects decoders through its normal autoplugging and falls back when a
+hardware decoder is unavailable or cannot handle the stream. Check the elements
+available on the host with commands such as:
+
+```sh
+gst-inspect-1.0 glsinkbin
+gst-inspect-1.0 glupload
+gst-inspect-1.0 va
+gst-inspect-1.0 d3d11
+gst-inspect-1.0 vtdec
+```
+
+On Linux Flatpak runs in a separate runtime: host GStreamer plugins are not
+automatically visible inside the sandbox. Hardware decoding requires the
+matching Freedesktop Platform VA-API driver extension inside the runtime. Check
+plugin availability from inside the sandbox with:
+
+```sh
+flatpak run --command=sh org.versotile.verso -c 'gst-inspect-1.0 va'
+```
+
+The GL texture path avoids the ordinary CPU-mapped frame path when active, but
+does not guarantee end-to-end zero-copy from the hardware decoder. GStreamer
+may still need to import, convert, or copy decoder buffers depending on the
+selected elements, codec, and driver.
 #### Nix
 
 We also support building Verso in nix shell. But we don't bundle it in nix at the moment.
