@@ -622,14 +622,14 @@ impl Window {
                 .expect("Could not create RenderingContext for window."),
         );
 
-        // Make the Surfman context current before exposing its native EGL handles
+        // Make the Surfman context current before exposing its native handles
         // to Servo Media's GStreamer GL renderer.
         rendering_context
             .make_current()
             .expect("Failed to make the Surfman context current for media initialization");
 
         // Initialize GL accelerated media before ServoBuilder creates the media backend.
-        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+        #[cfg(any(target_os = "windows", all(target_os = "linux", not(target_env = "ohos"))))]
         {
             let details = rendering_context.surfman_details();
             crate::accelerated_gl_media::setup_gl_accelerated_media(details.0, details.1);
