@@ -2,11 +2,12 @@ use std::{cell::Cell, collections::HashMap, ops::Deref, rc::Rc};
 
 use embedder_traits::{MouseButtonEvent, MouseMoveEvent, Notification};
 use servo::{
-    Code, Cursor, DevicePoint, DeviceVector2D, GenericSender, InputEvent, MouseButton,
+    Code, Cursor, DeviceIntPoint, DeviceIntSize, DevicePoint, DeviceVector2D, GenericSender,
+    InputEvent, MouseButton,
     MouseButtonAction, WebResourceResponseMsg, WheelMode,
 };
 use servo_base::id::WebViewId;
-use webrender_api::units::{DeviceRect, DeviceSize};
+use webrender_api::units::{DeviceIntRect, DeviceRect, DeviceSize};
 //use servo_em::{EmbedderMsg};
 use euclid::{Point2D, Scale, Size2D};
 use keyboard_types::{CompositionEvent, CompositionState, KeyState, KeyboardEvent, Modifiers};
@@ -15,7 +16,7 @@ use notify_rust::Image;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{
     EmbedderControl, EmbedderControlId, ImeEvent, LoadStatus, NavigationRequest, RenderingContext, Scroll,
-    WebViewBuilder, WebViewDelegate, WindowRenderingContext,
+    ScreenGeometry, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
 };
 #[cfg(any(linux, target_os = "windows"))]
 use winit::window::ResizeDirection;
@@ -114,6 +115,84 @@ struct WindowWebViewDelegate {
 }
 
 impl WebViewDelegate for WindowWebViewDelegate {
+    fn screen_geometry(&self, _webview: servo::WebView) -> Option<ScreenGeometry> {
+        let windows = self.verso.windows.borrow();
+        let window = windows.get(&self.window_id)?;
+        let monitor = window.window.current_monitor()?;
+        let monitor_size = monitor.size();
+        let window_position = window.window.outer_position().ok()?;
+        let window_size = window.window.outer_size();
+
+        Some(ScreenGeometry {
+            size: DeviceIntSize::new(monitor_size.width as i32, monitor_size.height as i32),
+            available_size: DeviceIntSize::new(
+                monitor_size.width as i32,
+                monitor_size.height as i32,
+            ),
+            window_rect: DeviceIntRect::from_origin_and_size(
+                DeviceIntPoint::new(window_position.x, window_position.y),
+                DeviceIntSize::new(window_size.width as i32, window_size.height as i32),
+            ),
+        })
+    }
+
+    fn notify_url_changed(&self, webview: servo::WebView, url: url::Url) {
+        let windows = self.verso.windows.borrow();
+        let Some(window) = windows.get(&self.window_id) else {
+            return;
+        };
+        if window.tab_manager.current_tab_id() != Some(webview.id()) {
+            return;
+        }
+        let Some(panel) = &window.panel else {
+            return;
+        };
+
+        let url = serde_json::to_string(url.as_str()).expect("URL must serialize");
+        panel.webview.evaluate_javascript(
+            format!("window.navbar.setNavbarUrl({url});"),
+            |result| {
+                if let Err(error) = result {
+                    log::debug!("Failed to update address bar in panel: {error:?}");
+                }
+            },
+        );
+    }
+
+    fn notify_fullscreen_state_changed(
+        &self,
+        _webview: servo::WebView,
+        is_fullscreen: bool,
+    ) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+            let fullscreen = if is_fullscreen {
+                Some(winit::window::Fullscreen::Borderless(
+                    window.window.current_monitor(),
+                ))
+            } else {
+                None
+            };
+            window.window.set_fullscreen(fullscreen);
+        }
+    }
+
+    fn request_move_to(&self, _webview: servo::WebView, point: DeviceIntPoint) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+            window
+                .window
+                .set_outer_position(PhysicalPosition::new(point.x, point.y));
+        }
+    }
+
+    fn request_resize_to(&self, _webview: servo::WebView, size: DeviceIntSize) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+            window.window.request_inner_size(winit::dpi::PhysicalSize::new(
+                size.width.max(1) as u32,
+                size.height.max(1) as u32,
+            ));
+        }
+    }
+
     fn notify_new_frame_ready(&self, _webview: servo::WebView) {
         if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
             window.window.request_redraw();
