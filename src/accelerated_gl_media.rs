@@ -101,24 +101,23 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
     });
 }
 
-/// Initialize the GStreamer GL renderer with the ANGLE/EGL context on Windows.
+/// Initialize the GStreamer GL renderer with Surfman's native WGL context on Windows.
 #[cfg(target_os = "windows")]
 pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: RefMut<'_, Context>) {
     use servo::{MediaGlContext, MediaNativeDisplay, Servo};
 
     let api = gl_api(&device, &context);
-    let native_context = device.native_context(&context).egl_context as usize;
-    let native_display = device.native_device().egl_display as usize;
-    if native_context == 0 || native_display == 0 {
-        log::debug!("Skipping accelerated media setup: Surfman returned an invalid EGL handle");
+    let native_context = device.native_context(&context).0 as usize;
+    if native_context == 0 {
+        log::debug!("Skipping accelerated media setup: Surfman returned an invalid WGL context");
         return;
     }
 
     INITIALIZE_GL_MEDIA.call_once(|| {
         Servo::initialize_gl_accelerated_media(
-            MediaNativeDisplay::Egl(native_display),
+            MediaNativeDisplay::Headless,
             api,
-            MediaGlContext::Egl(native_context),
+            MediaGlContext::Wgl(native_context),
         );
     });
 }
