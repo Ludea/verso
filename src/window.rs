@@ -357,6 +357,41 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
+    fn show_notification(&self, webview: servo::WebView, notification: Notification) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            window.show_notification(&notification);
+        }
+    }
+
+    fn show_console_message(
+        &self,
+        webview: servo::WebView,
+        level: servo::ConsoleLogLevel,
+        message: String,
+    ) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            log::debug!("Servo console [{level:?}]: {message}");
+        }
+    }
+
+    fn notify_crashed(
+        &self,
+        webview: servo::WebView,
+        reason: String,
+        backtrace: Option<String>,
+    ) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            log::error!("Servo WebView {:?} crashed: {reason}\n{backtrace:?}", webview.id());
+            window.window.request_redraw();
+        }
+    }
+
     fn request_create_new(
         &self,
         parent_webview: servo::WebView,
