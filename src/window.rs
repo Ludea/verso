@@ -534,6 +534,9 @@ impl Window {
         if let Some(active_tab) = self.tab_manager.current_tab() {
             active_tab.webview().set_focused(false);
             active_tab.webview().hide();
+            if self.ime_control_id.take().is_some() {
+                self.hide_ime();
+            }
         }
 
         let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
@@ -591,6 +594,9 @@ impl Window {
                 if let Some(previous_tab) = self.tab_manager.tab(previous_tab_id) {
                     previous_tab.webview().set_focused(false);
                     previous_tab.webview().hide();
+                    if self.ime_control_id.take().is_some() {
+                        self.hide_ime();
+                    }
                 }
             }
         }
@@ -639,6 +645,9 @@ impl Window {
             WindowEvent::Focused(focused) => {
                 if let Some(tab) = self.tab_manager.current_tab() {
                     tab.webview().set_focused(*focused);
+                }
+                if !focused && self.ime_control_id.take().is_some() {
+                    self.hide_ime();
                 }
             }
             WindowEvent::Resized(size) => {
