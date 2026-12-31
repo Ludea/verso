@@ -107,7 +107,12 @@ jobs:
         shell: pwsh
         run: |
           $root = $env:GSTREAMER_1_0_ROOT_MSVC_X86_64
-          "PKG_CONFIG_PATH=$(Join-Path $root "lib\pkgconfig")" >> $env:GITHUB_ENV
+          $pkgConfigPath = Join-Path $root "lib\pkgconfig"
+          if (-not (Test-Path (Join-Path $pkgConfigPath "glib-2.0.pc"))) {
+            throw "GStreamer pkg-config metadata was not installed at $pkgConfigPath"
+          }
+          $env:PKG_CONFIG_PATH = $pkgConfigPath
+          "PKG_CONFIG_PATH=$pkgConfigPath" >> $env:GITHUB_ENV
           if (-not (Get-Command pkg-config -ErrorAction SilentlyContinue)) {
             throw "pkg-config was not found on PATH"
           }
