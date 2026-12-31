@@ -80,7 +80,7 @@ flatpak run org.versotile.verso
 
 #### Video playback and hardware decoding
 
-Verso uses Servo's GStreamer media backend on Linux and macOS. On Linux, the
+Verso uses Servo's GStreamer media backend on Linux, macOS, and Windows. On Linux, the
 GStreamer plugins installed on the host determine which codecs and hardware
 decoders are available. When the matching plugin and GPU driver are present,
 GStreamer can select hardware decoders automatically (for example VA-API
