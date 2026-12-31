@@ -58,8 +58,8 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
         Connection::Default(Connection::Default(connection)) => Some(MediaNativeDisplay::Egl(
             connection.native_connection().0 as usize,
         )),
-        Connection::Default(Connection::Alternate(connection)) => Some(MediaNativeDisplay::X11(
-            connection.native_connection().x11_display as usize,
+        Connection::Default(Connection::Alternate(connection)) => Some(MediaNativeDisplay::Egl(
+            connection.native_connection().egl_display as usize,
         )),
         _ => None,
     }) else {
