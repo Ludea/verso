@@ -554,6 +554,19 @@ impl GStreamerPlayer {
         let player = gstreamer_play::Play::default();
         let signal_adapter = gstreamer_play::PlaySignalAdapter::new_sync_emit(&player);
         let pipeline = player.pipeline();
+        let pipeline_bin = pipeline.clone().dynamic_cast::<gstreamer::Bin>().unwrap();
+        pipeline_bin.connect_deep_element_added(|_, _, element| {
+            if let Some(factory) = element.factory() {
+                if let Some(class) = factory.metadata("klass") {
+                    if class.contains("Decoder") {
+                        log::info!(
+                            "GStreamer selected decoder element: {} ({class})",
+                            factory.name()
+                        );
+                    }
+                }
+            }
+        });
 
         // FIXME(#43421): The progressive downloading breaks playback on Android.
         if !cfg!(target_os = "android") &&
