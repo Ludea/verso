@@ -34,7 +34,7 @@ pub struct Verso {
     to_controller_sender: Option<IpcSender<ToControllerMessage>>,
     // embedder_receiver: Receiver<EmbedderMsg>,
     // webdriver_receiver: Option<Receiver<WebDriverCommandMsg>>,
-    config: Config,
+    pub(crate) config: Config,
     // bookmark_manager: BookmarkManager,
     // servo_delegate: VersoServoDelegate,
 }
