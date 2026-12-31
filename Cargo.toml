@@ -153,3 +153,5 @@ unexpected_cfgs = "allow"
 # Servo Media 0.9 only enables its Unix GL renderer on Unix targets. The
 # local patch also enables the same EGL texture interop on Windows/ANGLE.
 servo-media-gstreamer = { path = "vendor/servo-media-gstreamer" }
+servo-media-player = { path = "vendor/servo-media-player" }
+servo-media-gstreamer-render-unix = { path = "vendor/servo-media-gstreamer-render-unix" }
