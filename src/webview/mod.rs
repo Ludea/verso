@@ -8,4 +8,5 @@ pub use webview::Panel;
 // /// Prompt Dialog
 // pub mod prompt;
 // /// WebView Menu
+/// Native menu integration for the active web view.
 pub mod webview_menu;
