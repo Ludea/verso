@@ -207,9 +207,11 @@ impl Render for RenderUnix {
             if gst_context.is_none() {
                 let gl_upload = lock_unpoisoned(&self.gl_upload);
                 if let Some(gl_upload) = gl_upload.as_ref() {
-                    *gst_context = Some(
-                        gl_upload.property::<gstreamer_gl::GLContext>("context"),
-                    );
+                    if let Some(context) =
+                        gl_upload.property::<Option<gstreamer_gl::GLContext>>("context")
+                    {
+                        *gst_context = Some(context);
+                    }
                 }
             }
         }
