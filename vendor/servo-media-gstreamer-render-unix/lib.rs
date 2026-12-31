@@ -10,7 +10,11 @@
 //! wrapping the *appsink* from the Player. And the shared frames are
 //! mapped as texture IDs.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 use gstreamer_gl::prelude::*;
 use malloc_size_of_derive::MallocSizeOf;
@@ -195,13 +199,16 @@ impl Render for RenderUnix {
     }
 
     fn build_frame(&self, sample: gstreamer::Sample) -> Option<VideoFrame> {
-        if self.gst_context.lock().unwrap().is_none() && self.gl_upload.lock().unwrap().is_some() {
-            *self.gst_context.lock().unwrap() = self
-                .gl_upload
-                .lock()
-                .unwrap()
-                .as_ref()
-                .map(|glupload| glupload.property::<gstreamer_gl::GLContext>("context"));
+        {
+            let mut gst_context = lock_unpoisoned(&self.gst_context);
+            if gst_context.is_none() {
+                let gl_upload = lock_unpoisoned(&self.gl_upload);
+                if let Some(gl_upload) = gl_upload.as_ref() {
+                    *gst_context = Some(
+                        gl_upload.property::<gstreamer_gl::GLContext>("context"),
+                    );
+                }
+            }
         }
 
         let buffer = sample.buffer_owned()?;
@@ -237,7 +244,7 @@ impl Render for RenderUnix {
         appsink: &gstreamer::Element,
         pipeline: &gstreamer::Element,
     ) -> Result<(), PlayerError> {
-        if self.gl_upload.lock().unwrap().is_some() {
+        if lock_unpoisoned(&self.gl_upload).is_some() {
             return Err(PlayerError::Backend(
                 "render unix already setup the video sink".to_owned(),
             ));
@@ -264,14 +271,16 @@ impl Render for RenderUnix {
 
         pipeline.set_property("video-sink", &vsinkbin);
 
-        let bus = pipeline.bus().expect("pipeline with no bus");
+        let bus = pipeline.bus().ok_or_else(|| {
+            PlayerError::Backend("video pipeline does not expose a GStreamer bus".to_owned())
+        })?;
         let display_ = self.display.clone();
         let context_ = self.app_context.clone();
         bus.set_sync_handler(move |_, msg| {
-            if let gstreamer::MessageView::NeedContext(ctxt) = msg.view() &&
-                let Some(el) = msg
+            if let gstreamer::MessageView::NeedContext(ctxt) = msg.view()
+                && let Some(el) = msg
                     .src()
-                    .map(|s| s.clone().downcast::<gstreamer::Element>().unwrap())
+                    .and_then(|source| source.clone().downcast::<gstreamer::Element>().ok())
             {
                 let context_type = ctxt.context_type();
                 if context_type == *gstreamer_gl::GL_DISPLAY_CONTEXT_TYPE {
@@ -280,11 +289,12 @@ impl Render for RenderUnix {
                     el.set_context(&ctxt);
                 } else if context_type == "gst.gl.app_context" {
                     let mut ctxt = gstreamer::Context::new(context_type, true);
-                    {
-                        let s = ctxt.get_mut().unwrap().structure_mut();
-                        s.set_value("context", context_.to_send_value());
+                    if let Some(context) = ctxt.get_mut() {
+                        context
+                            .structure_mut()
+                            .set_value("context", context_.to_send_value());
+                        el.set_context(&ctxt);
                     }
-                    el.set_context(&ctxt);
                 }
             }
 
@@ -319,7 +329,7 @@ impl Render for RenderUnix {
                 "glsinkbin did not expose the required glupload element".to_owned(),
             ));
         };
-        *self.gl_upload.lock().unwrap() = Some(gl_upload);
+        *lock_unpoisoned(&self.gl_upload) = Some(gl_upload);
 
         Ok(())
     }
