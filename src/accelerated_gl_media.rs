@@ -4,6 +4,7 @@
 
 #[cfg(any(
     target_os = "windows",
+    target_os = "macos",
     all(target_os = "linux", not(target_env = "ohos"))
 ))]
 use std::{cell::RefMut, sync::Once};
@@ -66,6 +67,27 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
 
     INITIALIZE_GL_MEDIA.call_once(|| {
         Servo::initialize_gl_accelerated_media(media_display, api, media_context);
+    });
+}
+
+/// Initialize the GStreamer GL renderer with the native CGL context on macOS.
+#[cfg(target_os = "macos")]
+pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: RefMut<'_, Context>) {
+    use servo::{MediaGlContext, MediaNativeDisplay, Servo};
+
+    let api = gl_api(&device, &context);
+    let native_context = device.native_context(&context).0 as usize;
+    if native_context == 0 {
+        log::debug!("Skipping accelerated media setup: Surfman returned an invalid CGL handle");
+        return;
+    }
+
+    INITIALIZE_GL_MEDIA.call_once(|| {
+        Servo::initialize_gl_accelerated_media(
+            MediaNativeDisplay::Headless,
+            api,
+            MediaGlContext::Cgl(native_context),
+        );
     });
 }
 
