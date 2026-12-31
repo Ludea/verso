@@ -418,21 +418,6 @@ impl Window {
         }
     }
 
-    /// Close a tab
-    pub fn close_tab
-            if let Some(previous_tab) = self.tab_manager.tab(previous_tab_id) {
-                previous_tab.webview().set_focused(false);
-            }
-        }
-
-        if let Some(tab) = self.tab_manager.activate_tab(tab_id) {
-            tab.webview().set_focused(self.window.has_focus());
-            tab.webview().resize(size);
-            self.focused_webview_id = Some(tab_id);
-            self.window.request_redraw();
-        }
-    }
-
     /// Handle Winit window event and return a boolean to indicate if the compositor should repaint immediately.
     pub fn handle_winit_window_event(
         &mut self,
