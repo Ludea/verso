@@ -115,13 +115,19 @@ flatpak run --command=sh org.versotile.verso -c 'gst-inspect-1.0 va'
 Hardware decoding is dependent on the GPU, driver, codec/profile, and GStreamer
 plugin versions. On Linux, Verso initializes Servo's Unix OpenGL media renderer:
 GStreamer's `glsinkbin` exports video frames as GL texture IDs, which Servo
-registers with WebRender as external images. This avoids the ordinary CPU-mapped
-frame path when the GL renderer is active, but it does not prove end-to-end
-zero-copy from a hardware decoder: GStreamer may still need to import, convert,
-or copy a decoder buffer depending on the selected elements and driver. macOS
-currently uses GStreamer's regular rendering path. Windows builds enable the
-GStreamer backend, but use its regular video rendering path; the Linux-specific
-OpenGL interop setup is not enabled there.
+registers with WebRender as external images. On Windows, Verso passes the active
+Surfman ANGLE/EGL context and display to Servo Media so GStreamer can use its GL
+renderer when the required GL elements and driver support are available. The
+Windows hardware decoder still depends on the installed GStreamer plugins (for
+example, D3D11-based decoders) and a supported codec/profile.
+
+These interop paths avoid the ordinary CPU-mapped frame path when the GL renderer
+is active, but they do not prove end-to-end zero-copy from a hardware decoder:
+GStreamer may still need to import, convert, or copy a decoder buffer depending
+on the selected elements and driver. macOS currently uses GStreamer's regular
+rendering path; hardware decode availability there depends on the installed
+GStreamer VideoToolbox integration, and frames may still be copied to CPU memory
+for presentation.
 
 #### Nix
 
