@@ -79,12 +79,22 @@ decoders are available. When the matching plugin and GPU driver are present,
 GStreamer can select hardware decoders automatically (for example VA-API
 through the `va` plugin, or V4L2 on supported devices).
 
-For VA-API, install the distribution's GStreamer bad-plugins package and the
-matching VA driver (for example Intel media-driver or Mesa's VA driver). Check
-the available decoder elements with:
+For a native Linux build, install the distribution's GStreamer bad-plugins
+package and the matching VA driver (for example Intel media-driver or Mesa's VA
+driver). Check the available decoder elements with:
 
 ```sh
 gst-inspect-1.0 va
+```
+
+Flatpak runs in a separate runtime: host GStreamer plugins are not automatically
+visible inside the sandbox. The manifest grants DRI access, but hardware
+decoding still depends on the matching Freedesktop Platform VA-API driver
+extension being installed for the runtime. Check plugin availability from
+inside the sandbox with:
+
+```sh
+flatpak run --command=sh org.versotile.verso -c 'gst-inspect-1.0 va'
 ```
 
 Hardware decoding is dependent on the GPU, driver, codec/profile, and GStreamer
@@ -123,4 +133,3 @@ Nightly releases built with CrabNebula Cloud can be found at [releases](https://
 - Multi-window support.
 - Enable multiprocess mode.
 - Enable sandbox in all platforms.
-- Enable `Gstreamer` feature.
