@@ -120,6 +120,12 @@ impl WebViewDelegate for WindowWebViewDelegate {
         }
     }
 
+    fn notify_animating_changed(&self, _webview: servo::WebView) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+            window.window.request_redraw();
+        }
+    }
+
     fn notify_cursor_changed(&self, webview: servo::WebView, cursor: servo::webview::Cursor) {
         let cursor = match cursor {
             servo::webview::Cursor::Image(_) => Cursor::Default,
@@ -691,15 +697,11 @@ impl Window {
                 // compositor.swap_current_window(self);
             }
             WindowEvent::CursorLeft { .. } => {
-                // let hovering_webview = self.hovering_webview.take();
-                // if let Some(hovering_webview) = hovering_webview {
-                //     forward_input_event(
-                //         compositor,
-                //         hovering_webview,
-                //         sender,
-                //         InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
-                //     );
-                // }
+                self.mouse_position.set(None);
+                self.hovering_webview = None;
+                webview.notify_input_event(InputEvent::MouseLeftViewport(
+                    servo::MouseLeftViewportEvent::default(),
+                ));
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_position.set(Some(*position));
