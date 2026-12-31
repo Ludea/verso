@@ -30,8 +30,14 @@ jobs:
       - name: Verify ANGLE is enabled
         shell: pwsh
         run: cargo tree --target x86_64-pc-windows-msvc -e features -i mozangle
-      - name: Build Windows backend
-        run: cargo build --release
+      - name: Build and stage Windows ANGLE backend
+        run: python etc/package_libs.py
+      - name: Verify packaged ANGLE runtime
+        shell: pwsh
+        run: |
+          if (!(Test-Path target/release/libEGL.dll) -or !(Test-Path target/release/libGLESv2.dll)) {
+            throw "ANGLE runtime DLLs were not staged beside the Windows executable"
+          }
       - name: Upload resolved lockfile
         uses: actions/upload-artifact@v4
         with:
