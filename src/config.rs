@@ -5,7 +5,7 @@ use std::{
 };
 
 use dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
-use embedder_traits::resources::{Resource, ResourceReaderMethods};
+use embedder_traits::resources::{Resource, ResourceBytes, ResourceReaderMethods};
 //use embedder_traits::user_content_manager::UserScript as ServoUserScript;
 use headers::{ContentType, HeaderMapExt};
 use net::protocols::{ProtocolHandler, ProtocolRegistry};
@@ -483,9 +483,9 @@ fn load_userscripts(
 struct ResourceReader(PathBuf);
 
 impl ResourceReaderMethods for ResourceReader {
-    fn read(&self, resource: Resource) -> Vec<u8> {
+    fn read(&self, resource: Resource) -> ResourceBytes {
         let path = self.0.join(resource.filename());
-        fs::read(&path).unwrap_or_else(|_| {
+        ResourceBytes::from_vec(fs::read(&path).unwrap_or_else(|_| {
             match resource {
                 // Rigppy image is the only one needs to be valid bytes.
                 // Others can be empty and Servo will set to default.
@@ -507,7 +507,7 @@ impl ResourceReaderMethods for ResourceReader {
                 _ => &[],
             }
             .to_vec()
-        })
+        }))
     }
 
     fn sandbox_access_files(&self) -> Vec<PathBuf> {
