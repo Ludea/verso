@@ -15,6 +15,7 @@ use servo_media_player::video::{Buffer, VideoFrame, VideoFrameData};
 #[cfg(any(
     target_os = "linux",
     target_os = "windows",
+    target_os = "macos",
     target_os = "dragonfly",
     target_os = "freebsd",
     target_os = "netbsd",
@@ -49,6 +50,7 @@ mod platform {
     target_os = "openbsd",
     target_os = "android",
     target_os = "windows",
+    target_os = "macos",
 )))]
 mod platform {
     use servo_media_gstreamer_render::Render as RenderTrait;
