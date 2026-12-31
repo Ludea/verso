@@ -77,6 +77,13 @@ jobs:
           foreach ($package in $packages) {
             $installer = Join-Path $env:RUNNER_TEMP $package
             Invoke-WebRequest -Uri "$baseUrl/$package" -OutFile $installer
+            $checksumFile = "$installer.sha256sum"
+            Invoke-WebRequest -Uri "$baseUrl/$package.sha256sum" -OutFile $checksumFile
+            $expectedHash = (Get-Content $checksumFile -Raw).Trim().Split()[0].ToLowerInvariant()
+            $actualHash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) {
+              throw "SHA-256 verification failed for $package"
+            }
             $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "INSTALLDIR=$root", "ADDLOCAL=ALL", "/qn", "/norestart") -Wait -PassThru
             if ($process.ExitCode -notin @(0, 3010)) {
               throw "GStreamer installation failed with exit code $($process.ExitCode)"
