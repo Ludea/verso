@@ -138,22 +138,17 @@ impl RenderUnix {
         match wrapped_context {
             Some(app_context) => {
                 let cat = gstreamer::DebugCategory::get("servoplayer").unwrap();
-                let _: Result<(), ()> = app_context
-                    .activate(true)
-                    .and_then(|_| {
-                        app_context.fill_info().or_else(|err| {
-                            gstreamer::warning!(
-                                cat,
-                                "Couldn't fill the wrapped app GL context: {}",
-                                err.to_string()
-                            );
-                            Ok(())
-                        })
-                    })
-                    .or_else(|_| {
-                        gstreamer::warning!(cat, "Couldn't activate the wrapped app GL context");
-                        Ok(())
-                    });
+                if app_context.activate(true).is_err() {
+                    gstreamer::warning!(cat, "Couldn't activate the wrapped app GL context");
+                    return None;
+                }
+                if let Err(error) = app_context.fill_info() {
+                    gstreamer::warning!(
+                        cat,
+                        "Couldn't fill the wrapped app GL context: {}",
+                        error
+                    );
+                }
                 Some(RenderUnix {
                     display: display.unwrap(),
                     app_context,
