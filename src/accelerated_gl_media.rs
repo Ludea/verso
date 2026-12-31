@@ -72,6 +72,3 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
     });
 }
 
-/// Servo Media's public GL context API currently has no CGL or Metal variant.
-#[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
-pub(crate) fn setup_gl_accelerated_media(_: RefMut<'_, Device>, _: RefMut<'_, Context>) {}
