@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "1.26.10"
-          $root = "C:\gstreamer\1.0\msvc_x86_64"
+          $root = Join-Path $env:ProgramFiles "gstreamer\1.0\msvc_x86_64"
           $baseUrl = "https://gstreamer.freedesktop.org/data/pkg/windows/$version/msvc"
           $packages = @(
             "gstreamer-1.0-msvc-x86_64-$version.msi",
