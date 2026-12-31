@@ -117,7 +117,7 @@ plugins. Verso patches Servo Media 0.9 so its GL texture renderer can use the
 native Surfman context on all three desktop platforms:
 
 - Linux: EGL contexts from Wayland and X11.
-- Windows: ANGLE/EGL.
+- Windows: WGL, with Surfman's D3D11 interop device.
 - macOS: CGL.
 
 The renderer requires GStreamer's `glsinkbin` and `glupload` elements. Verso
@@ -128,9 +128,10 @@ video frame into CPU memory.
 
 Hardware decoding remains plugin- and driver-dependent. Typical options include
 VA-API or V4L2 on Linux, D3D11 or NVDEC on Windows, and VideoToolbox on macOS.
-GStreamer selects decoders through its normal autoplugging and falls back when a
-hardware decoder is unavailable or cannot handle the stream. Check the elements
-available on the host with commands such as:
+VA-API is enabled by default; set `VERSO_DISABLE_VAAPI=1` to work around a
+problematic driver. GStreamer selects decoders through its normal autoplugging
+and falls back when a hardware decoder is unavailable or cannot handle the
+stream. Check the elements available on the host with commands such as:
 
 ```sh
 gst-inspect-1.0 glsinkbin
