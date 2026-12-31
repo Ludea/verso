@@ -1,0 +1,49 @@
+[package]
+name = "servo-media-gstreamer"
+version = "0.9.0"
+edition = "2024"
+license = "MPL-2.0"
+repository = "https://github.com/servo/servo"
+description = "Servo's GStreamer media backend with Windows EGL texture interop"
+
+[lib]
+name = "servo_media_gstreamer"
+path = "lib.rs"
+
+[features]
+glx = ["servo-media-gstreamer-render-unix/gl-x11"]
+wayland = ["servo-media-gstreamer-render-unix/gl-wayland"]
+v1_28 = ["gstreamer/v1_28"]
+
+[dependencies]
+byte-slice-cast = "1.2.3"
+data-url = "0.3.2"
+glib = "0.22.11"
+glib-sys = "0.22.11"
+gstreamer = { version = "0.25.4", features = ["v1_18"] }
+gstreamer-app = "0.25.2"
+gstreamer-audio = "0.25.4"
+gstreamer-base = "0.25.4"
+gstreamer-play = "0.25.0"
+gstreamer-sdp = "0.25.3"
+gstreamer-sys = "0.25.4"
+gstreamer-video = "0.25.4"
+gstreamer-webrtc = { version = "0.25.4", features = ["v1_18"] }
+log = "0.4.35"
+malloc_size_of_derive = "0.1.3"
+malloc_size_of = { package = "servo-malloc-size-of", version = "=0.9.0" }
+servo-base = "=0.9.0"
+servo-media = "=0.9.0"
+servo-media-audio = "=0.9.0"
+servo-media-gstreamer-render = "=0.9.0"
+servo-media-player = "=0.9.0"
+servo-media-streams = "=0.9.0"
+servo-media-traits = "=0.9.0"
+servo-media-webrtc = "=0.9.0"
+url = "2.5.7"
+
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+servo-media-gstreamer-render-unix = { version = "=0.9.0", features = ["gl-egl"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+servo-media-gstreamer-render-android = "=0.9.0"
