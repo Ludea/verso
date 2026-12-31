@@ -204,10 +204,10 @@ impl Verso {
 
     /// Handle message came from Servo.
     pub fn handle_servo_messages(self: &mut Rc<Self>, event_loop: &ActiveEventLoop) {
+        // Servo 0.9 exposes spin_event_loop as a pump operation; shutdown is
+        // handled by dropping the Servo instance, which drains its internal loop.
         self.servo.spin_event_loop();
-        let should_shutdown = false;
 
-        // Only handle incoming embedder messages if the compositor hasn't already started shutting down.
         // while let Ok(msg) = self.embedder_receiver.try_recv() {
         //     if let Some(webview_id) = Self::get_embedder_message_webview_id(&msg) {
         //         if let Some((window, document_id)) = self
@@ -242,9 +242,7 @@ impl Verso {
         //     compositor.start_shutting_down();
         // }
 
-        if should_shutdown {
-            event_loop.exit();
-        } else if self.is_animating() {
+        if self.is_animating() {
             event_loop.set_control_flow(ControlFlow::Poll);
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
