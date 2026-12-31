@@ -556,13 +556,15 @@ impl GStreamerPlayer {
         let signal_adapter = gstreamer_play::PlaySignalAdapter::new_sync_emit(&player);
         let pipeline = player.pipeline();
         let pipeline_bin = pipeline.clone().dynamic_cast::<gstreamer::Bin>().unwrap();
-        pipeline_bin.connect_deep_element_added(|_, _, element| {
+        pipeline_bin.connect_deep_element_added(|root, bin, element| {
             if let Some(factory) = element.factory() {
                 if let Some(class) = factory.metadata("klass") {
                     if class.contains("Decoder") {
                         log::info!(
-                            "GStreamer selected decoder element: {} ({class})",
-                            factory.name()
+                            "GStreamer selected decoder element: {} ({class}) in bin {} (root {})",
+                            factory.name(),
+                            bin.name(),
+                            root.name()
                         );
                     }
                 }
