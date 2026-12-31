@@ -80,8 +80,7 @@ impl Verso {
         let with_panel = config.with_panel;
         let window_settings = config.window_attributes.clone();
         let user_scripts = config.user_scripts.clone();
-        let zoom_level = config.zoom_level;
-
+        
         let mut window = Window::new(evl, window_settings);
         let event_loop_waker = Box::new(Waker(proxy));
 
@@ -96,7 +95,7 @@ impl Verso {
         servo.setup_logging();
         servo.set_delegate(Rc::new(VersoServoDelegate));
 
-        let mut user_content_manager = UserContentManager::new(&servo);
+        let user_content_manager = UserContentManager::new(&servo);
         for script in user_scripts {
             user_content_manager.add_script(Rc::new(script));
         }
@@ -370,13 +369,12 @@ impl Verso {
                 window.event_listeners.on_navigation_starting = true;
             }
             ToVersoMessage::OnNavigationStartingResponse(id, allow) => {
-                // send_to_constellation(
-                //     &self.constellation_sender,
-                //     EmbedderToConstellationMessage::AllowNavigationResponse(
-                //         bincode::deserialize(&id).unwrap(),
-                //         allow,
-                //     ),
-                // );
+                match bincode::deserialize(&id) {
+                    Ok(request_id) => self.servo
+                        .constellation_proxy()
+                        .send(EmbedderToConstellationMessage::AllowNavigationResponse(request_id, allow)),
+                    Err(error) => log::error!("Invalid navigation response identifier: {error}"),
+                }
             }
             ToVersoMessage::ExecuteScript(js) => {
                 if let Some(webview) = webview {
