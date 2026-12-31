@@ -4,50 +4,60 @@
 
 use std::{cell::RefMut, sync::Once};
 
-static INITIALIZE_GL_MEDIA: Once = Once::new();
-
 use surfman::{Context, Device};
+
+static INITIALIZE_GL_MEDIA: Once = Once::new();
 
 /// Initialize Servo's GStreamer GL renderer from the active Surfman context.
 ///
-/// This is called from `Window::new`, before `ServoBuilder::build` creates the
-/// media backend and the first WebView. The context must remain alive afterward.
-/// Servo Media's Unix renderer uses GStreamer GL and exports frames as texture
-/// IDs for WebRender external images. Verso currently supplies EGL handles from
-/// Surfman's Linux Wayland backend through its public native-context APIs.
-/// Other platforms keep the regular GStreamer memory-mapped video path until
-/// Verso provides a compatible native GL context there.
+/// This runs before Servo creates its media backend and first WebView. Use
+/// Surfman's native handles rather than querying the process-global current
+/// EGL context: the active backend can be EGL/Wayland, EGL/X11, or unsupported.
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: RefMut<'_, Context>) {
     use servo::{MediaGlApi, MediaGlContext, MediaNativeDisplay, Servo};
-    use surfman::{wayland::connection::NativeConnection, wayland::context::NativeContext, GLApi};
+    use surfman::multi::connection::Connection;
+    use surfman::multi::context::Context;
+    use surfman::multi::device::Device;
+    use surfman::GLApi;
 
     let descriptor = device.context_descriptor(&context);
     let attributes = device.context_descriptor_attributes(&descriptor);
     let major = attributes.version.major;
     let minor = attributes.version.minor;
-
     let api = match device.connection().gl_api() {
-        GLApi::GL if major > 3 || (major == 3 && minor >= 2) => MediaGlApi::OpenGL3,
+        GLApi::GL if (major, minor) >= (3, 2) => MediaGlApi::OpenGL3,
         GLApi::GL => MediaGlApi::OpenGL,
         GLApi::GLES if major > 1 => MediaGlApi::Gles2,
         GLApi::GLES => MediaGlApi::Gles1,
     };
 
-    let native_context = NativeContext::current()
-        .expect("Surfman context must be current before initializing Servo media");
-    let gl_context = MediaGlContext::Egl(native_context.egl_context as usize);
+    let media_context = match (&*device, &*context) {
+        (Device::Default(Device::Default(device)), Context::Default(Context::Default(context))) => {
+            MediaGlContext::Egl(device.native_context(context).egl_context as usize)
+        }
+        (
+            Device::Default(Device::Alternate(device)),
+            Context::Default(Context::Alternate(context)),
+        ) => MediaGlContext::Egl(device.native_context(context).egl_context as usize),
+        _ => MediaGlContext::Unknown,
+    };
 
-    let native_connection = NativeConnection::current()
-        .expect("Surfman EGL display must be current before initializing Servo media");
-    let display = MediaNativeDisplay::Egl(native_connection.0 as usize);
+    let media_display = match device.connection() {
+        Connection::Default(Connection::Default(connection)) => {
+            MediaNativeDisplay::Egl(connection.native_connection().0 as usize)
+        }
+        Connection::Default(Connection::Alternate(connection)) => {
+            MediaNativeDisplay::X11(connection.native_connection().x11_display as usize)
+        }
+        _ => MediaNativeDisplay::Unknown,
+    };
 
     INITIALIZE_GL_MEDIA.call_once(|| {
-        Servo::initialize_gl_accelerated_media(display, api, gl_context);
+        Servo::initialize_gl_accelerated_media(media_display, api, media_context);
     });
 }
 
-/// Servo Media's public GL context API currently has no WGL, CGL or Metal
-/// variant. Do not pass an unrelated native handle as an EGL/GLX context.
+/// Servo Media's public GL context API currently has no CGL or Metal variant.
 #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
 pub(crate) fn setup_gl_accelerated_media(_: RefMut<'_, Device>, _: RefMut<'_, Context>) {}
