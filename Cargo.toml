@@ -117,7 +117,6 @@ servo-net = "0.9.0"
 servo-net-traits = "0.9.0"
 servo-paint-api = "0.9.0"
 servo-url = "0.9.0"
-servo-media-player = "0.9.0"
 webrender_api = "0.70.0"
 
 # Packager feature
