@@ -170,11 +170,17 @@ impl GStreamerRender {
         &self,
         pipeline: &gstreamer::Element,
     ) -> Result<gstreamer_app::AppSink, PlayerError> {
-        let appsink = gstreamer::ElementFactory::make("appsink")
+        let appsink_element = gstreamer::ElementFactory::make("appsink")
             .build()
-            .map_err(|error| PlayerError::Backend(format!("appsink creation failed: {error:?}")))?
+            .map_err(|error| PlayerError::Backend(format!("appsink creation failed: {error:?}")))?;
+        let appsink = appsink_element
             .downcast::<gstreamer_app::AppSink>()
-            .unwrap();
+            .map_err(|element| {
+                PlayerError::Backend(format!(
+                    "appsink factory returned an unexpected element type: {}",
+                    element.type_().name()
+                ))
+            })?;
 
         if let Some(render) = self.render.as_ref() {
             render.build_video_sink(appsink.upcast_ref::<gstreamer::Element>(), pipeline)?
