@@ -23,6 +23,8 @@ pub enum GlContext {
     Glx(usize),
     /// The CGL platform used by macOS.
     Cgl(usize),
+    /// The WGL platform used by Windows.
+    Wgl(usize),
     Unknown,
 }
 
