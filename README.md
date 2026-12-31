@@ -25,6 +25,13 @@ scoop install git python uv llvm cmake curl
 
 > You can also use chocolatey to install if you prefer it.
 
+- Install the official GStreamer **MSVC x86_64 runtime and development** packages
+  from the [GStreamer Windows downloads](https://gstreamer.freedesktop.org/download/).
+  Both packages must use the MSVC toolchain to match Rust's Windows MSVC target.
+  Keep the GStreamer bin directory on PATH when running Verso so its runtime
+  DLLs and plugins can be found. The build also needs GStreamer's pkg-config
+  and lib/pkgconfig metadata; the official installer provides these.
+
 - Build & run:
 
 ```sh
@@ -111,8 +118,9 @@ registers with WebRender as external images. This avoids the ordinary CPU-mapped
 frame path when the GL renderer is active, but it does not prove end-to-end
 zero-copy from a hardware decoder: GStreamer may still need to import, convert,
 or copy a decoder buffer depending on the selected elements and driver. macOS
-currently uses GStreamer's regular rendering path, and Windows does not yet
-enable the GStreamer backend.
+currently uses GStreamer's regular rendering path. Windows builds enable the
+GStreamer backend, but use its regular video rendering path; the Linux-specific
+OpenGL interop setup is not enabled there.
 
 #### Nix
 
