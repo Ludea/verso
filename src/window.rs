@@ -399,11 +399,6 @@ impl WebViewDelegate for WindowWebViewDelegate {
         window.ime_control_id = Some(control.id());
         window.show_ime(
             control.input_method_type(),
-            Some((
-                control.text(),
-                control.insertion_point().unwrap_or_default() as i32,
-            )),
-            control.multiline(),
             control.position(),
             show_bookmark,
         );
@@ -1221,12 +1216,15 @@ impl Window {
     /// The position is in logical position so it'll scale according to screen scaling factor.
     pub fn show_ime(
         &self,
-        _input_method_typee: embedder_traits::InputMethodType,
-        _text: Option<(String, i32)>,
-        _multilinee: bool,
+        input_method_type: embedder_traits::InputMethodType,
         position: euclid::Box2D<i32, webrender_api::units::DevicePixel>,
         show_bookmark: bool,
     ) {
+        let purpose = match input_method_type {
+            embedder_traits::InputMethodType::Password => winit::window::ImePurpose::Password,
+            _ => winit::window::ImePurpose::Normal,
+        };
+        self.window.set_ime_purpose(purpose);
         self.window.set_ime_allowed(true);
         let mut height: f64 = PANEL_HEIGHT + PANEL_PADDING;
         if self.tab_manager.count() > 1 {
