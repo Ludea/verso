@@ -1,18 +1,14 @@
 use std::{cell::Cell, collections::HashMap, ops::Deref, rc::Rc};
 
-use embedder_traits::{EmbedderMsg, MouseButtonEvent, MouseMoveEvent, Notification};
+use embedder_traits::{MouseButtonEvent, MouseMoveEvent, Notification};
 use servo::{
-    Code, Cursor, DeviceIntRect, DevicePoint, DeviceVector2D, GenericSender, InputEvent,
-    MouseButton, MouseButtonAction, ScreenMetrics, WebResourceResponseMsg, WheelMode,
+    Code, Cursor, DevicePoint, DeviceVector2D, GenericSender, InputEvent, MouseButton,
+    MouseButtonAction, WebResourceResponseMsg, WheelMode,
 };
 use servo_base::id::WebViewId;
-use servo_constellation_traits::EmbedderToConstellationMessage;
-use servo_geometry::{convert_rect_to_css_pixel, convert_size_to_css_pixel};
 use webrender_api::units::{DeviceRect, DeviceSize};
 //use servo_em::{EmbedderMsg};
-use crossbeam_channel::Sender;
 use euclid::{Point2D, Scale, Size2D};
-use ipc_channel::ipc::IpcSender;
 use keyboard_types::{KeyState, KeyboardEvent, Modifiers};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use muda::{MenuEvent, MenuEventReceiver};
@@ -22,7 +18,6 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{
     LoadStatus, RenderingContext, Scroll, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
 };
-use versoview_messages::ToControllerMessage;
 #[cfg(any(linux, target_os = "windows"))]
 use winit::window::ResizeDirection;
 use winit::{
@@ -35,7 +30,6 @@ use winit::{
 
 use crate::{
     Verso,
-    bookmark::BookmarkManager,
     keyboard::keyboard_event_from_winit,
     tab::TabManager,
     webview::{
@@ -43,8 +37,6 @@ use crate::{
         // prompt::PromptSender, webview_menu::WebViewMenu
     },
 };
-
-use arboard::Clipboard;
 
 const PANEL_HEIGHT: f64 = 50.0;
 const TAB_HEIGHT: f64 = 30.0;
