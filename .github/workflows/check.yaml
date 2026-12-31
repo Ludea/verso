@@ -64,6 +64,28 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Install GStreamer
+        shell: pwsh
+        run: |
+          $version = "1.26.10"
+          $root = "C:\\gstreamer\\1.0\\msvc_x86_64"
+          $baseUrl = "https://gstreamer.freedesktop.org/data/pkg/windows/$version/msvc"
+          $packages = @(
+            "gstreamer-1.0-msvc-x86_64-$version.msi",
+            "gstreamer-1.0-devel-msvc-x86_64-$version.msi"
+          )
+          foreach ($package in $packages) {
+            $installer = Join-Path $env:RUNNER_TEMP $package
+            Invoke-WebRequest -Uri "$baseUrl/$package" -OutFile $installer
+            $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "INSTALLDIR=$root", "ADDLOCAL=ALL", "/qn", "/norestart") -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "GStreamer installation failed with exit code $($process.ExitCode)"
+            }
+          }
+          "GSTREAMER_1_0_ROOT_MSVC_X86_64=$root" >> $env:GITHUB_ENV
+          "PKG_CONFIG_PATH=$root\\lib\\pkgconfig" >> $env:GITHUB_ENV
+          "$root\\bin" >> $env:GITHUB_PATH
+
       - name: Install Python
         uses: actions/setup-python@v6
         with:
