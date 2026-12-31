@@ -27,15 +27,11 @@ jobs:
         shell: pwsh
         run: |
           $root = "C:\gstreamer\1.0\msvc_x86_64"
-          $runtime = Join-Path $env:RUNNER_TEMP "gstreamer-runtime.msi"
-          $development = Join-Path $env:RUNNER_TEMP "gstreamer-devel.msi"
-          Invoke-WebRequest "https://gstreamer.freedesktop.org/pkg/windows/1.26.6/msvc/gstreamer-1.0-msvc-x86_64-1.26.6.msi" -OutFile $runtime
-          Invoke-WebRequest "https://gstreamer.freedesktop.org/pkg/windows/1.26.6/msvc/gstreamer-1.0-devel-msvc-x86_64-1.26.6.msi" -OutFile $development
-          foreach ($installer in @($runtime, $development)) {
-            $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "/qn", "/norestart", "INSTALLDIR=$root", "ADDLOCAL=ALL") -Wait -PassThru
-            if ($process.ExitCode -notin @(0, 3010)) {
-              throw "GStreamer installer failed with exit code $($process.ExitCode)"
-            }
+          $installer = Join-Path $env:RUNNER_TEMP "gstreamer-devel.exe"
+          Invoke-WebRequest "https://gstreamer.freedesktop.org/data/pkg/windows/1.28.10/msvc/gstreamer-1.0-msvc-x86_64-1.28.10.exe" -OutFile $installer
+          $process = Start-Process $installer -ArgumentList @("/VERYSILENT", "/NORESTART", "/ALLUSERS", "/DIR=$root", "/TYPE=devel") -Wait -PassThru
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "GStreamer installer failed with exit code $($process.ExitCode)"
           }
           $pkgConfigPath = "$root\lib\pkgconfig;$root\lib\gstreamer-1.0\pkgconfig"
           "GSTREAMER_1_0_ROOT_MSVC_X86_64=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
