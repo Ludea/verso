@@ -169,6 +169,26 @@ jobs:
         run: |
           scoop install git cmake curl
 
+      - name: Install GStreamer runtime and development SDK
+        shell: pwsh
+        run: |
+          $root = "C:\gstreamer\1.0\msvc_x86_64"
+          $runtime = Join-Path $env:RUNNER_TEMP "gstreamer-runtime.msi"
+          $development = Join-Path $env:RUNNER_TEMP "gstreamer-devel.msi"
+          Invoke-WebRequest "https://gstreamer.freedesktop.org/data/pkg/windows/1.26.5/msvc/gstreamer-1.0-msvc-x86_64-1.26.5.msi" -OutFile $runtime
+          Invoke-WebRequest "https://gstreamer.freedesktop.org/data/pkg/windows/1.26.5/msvc/gstreamer-1.0-devel-msvc-x86_64-1.26.5.msi" -OutFile $development
+          foreach ($installer in @($runtime, $development)) {
+            $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "/qn", "/norestart", "INSTALLDIR=$root", "ADDLOCAL=ALL") -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "GStreamer installer failed with exit code $($process.ExitCode)"
+            }
+          }
+          $pkgConfigPath = "$root\lib\pkgconfig;$root\lib\gstreamer-1.0\pkgconfig"
+          "GSTREAMER_1_0_ROOT_MSVC_X86_64=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "PKG_CONFIG=$root\bin\pkg-config.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "PKG_CONFIG_PATH=$pkgConfigPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "$root\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
       - name: Upgrade LLVM
         run: |
           choco upgrade llvm
