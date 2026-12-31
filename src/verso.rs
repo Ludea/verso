@@ -274,7 +274,9 @@ impl Verso {
             EmbedderMsg::PromptPermission(webview_id, ..) => Some(webview_id),
             EmbedderMsg::RequestPermission(webview_id, ..) => Some(webview_id),
             EmbedderMsg::RequestGeolocationPosition(webview_id, ..) => Some(webview_id),
-            EmbedderMsg::StartGeolocationWatch(webview_id, ..) => Some(webview_id),
+            // The first field is a GeolocationWatchId, not a WebViewId.
+            // Servo 0.9 routes the watch through its GeolocationDelegate.
+            EmbedderMsg::StartGeolocationWatch(..) => None,
             EmbedderMsg::StopGeolocationWatch(..) => None,
             EmbedderMsg::OnDevtoolsStarted(..) => None,
             EmbedderMsg::RequestDevtoolsConnection(..) => None,
