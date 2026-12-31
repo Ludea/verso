@@ -196,10 +196,16 @@ impl WebViewDelegate for WindowWebViewDelegate {
         if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
             && window.has_webview(webview.id())
         {
-            window.window.request_inner_size(winit::dpi::PhysicalSize::new(
+            let requested_size = winit::dpi::PhysicalSize::new(
                 size.width.max(1) as u32,
                 size.height.max(1) as u32,
-            ));
+            );
+            if let Some(actual_size) = window.window.request_inner_size(requested_size) {
+                log::debug!(
+                    "Window manager constrained requested size {requested_size:?}; updating WebViews to {actual_size:?}"
+                );
+                window.resize_webviews(actual_size);
+            }
         }
     }
 
@@ -852,7 +858,10 @@ impl Window {
                     .evaluate_javascript(format!("{cmd}{activate_next_tab}"), |_| {});
             }
         }
-        self.tab_manager.close_tab(tab_id);
+        if let Err(error) = self.tab_manager.close_tab(tab_id) {
+            log::debug!("Ignoring close notification for unknown WebView {tab_id:?}: {error:?}");
+            return;
+        }
 
         if self.tab_manager.count() == 0 {
             if let Some(panel) = &self.panel {
