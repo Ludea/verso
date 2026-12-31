@@ -112,6 +112,97 @@ struct WindowWebViewDelegate {
 }
 
 impl WebViewDelegate for WindowWebViewDelegate {
+    fn notify_new_frame_ready(&self, _webview: servo::WebView) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+            window.window.request_redraw();
+        }
+    }
+
+    fn notify_page_title_changed(&self, webview: servo::WebView, title: Option<String>) {
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+        let Some(tab) = window.tab_manager.tab_mut(webview.id()) else {
+            return;
+        };
+
+        tab.set_title(title.clone().unwrap_or_else(|| "null".to_string()));
+        if let Some(panel) = &window.panel {
+            let id = serde_json::to_string(&webview.id()).expect("WebViewId must serialize");
+            let title = title
+                .as_deref()
+                .map(|value| serde_json::to_string(value).expect("page title must serialize"))
+                .unwrap_or_else(|| "null".to_string());
+            panel.webview.evaluate_javascript(
+                format!("window.navbar.setTabTitle({id}, {title});"),
+                |result| {
+                    if let Err(error) = result {
+                        log::debug!("Failed to update tab title in panel: {error:?}");
+                    }
+                },
+            );
+        }
+    }
+
+    fn notify_history_changed(
+        &self,
+        webview: servo::WebView,
+        entries: Vec<url::Url>,
+        current: usize,
+    ) {
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+
+        let history = entries
+            .into_iter()
+            .map(servo_url::ServoUrl::from_url)
+            .collect::<Vec<_>>();
+        window
+            .tab_manager
+            .set_history(webview.id(), history.clone(), current);
+
+        let Some(panel) = &window.panel else {
+            return;
+        };
+        let Some(url) = history.get(current) else {
+            log::warn!("Servo reported an invalid history index {current} for WebView {:?}", webview.id());
+            return;
+        };
+
+        let url = serde_json::to_string(url.as_str()).expect("URL must serialize");
+        let can_go_back = current > 0;
+        let can_go_forward = current + 1 < history.len();
+        panel.webview.evaluate_javascript(
+            format!(
+                "window.navbar.setNavbarUrl({url}); window.navbar.setNavBtnEnabled({can_go_back}, {can_go_forward});"
+            ),
+            |result| {
+                if let Err(error) = result {
+                    log::debug!("Failed to update navigation controls in panel: {error:?}");
+                }
+            },
+        );
+    }
+
+    fn notify_load_status_changed(&self, webview: servo::WebView, status: LoadStatus) {
+        match status {
+            LoadStatus::Started | LoadStatus::HeadParsed => {
+                if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+                    webview.notify_theme_change(to_servo_theme(window.window.theme().as_ref()));
+                }
+            }
+            LoadStatus::Complete => {
+                if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+                    window.window.request_redraw();
+                }
+            }
+            LoadStatus::Stopped => {}
+        }
+    }
+
     fn request_navigation(&self, _webview: servo::WebView, request: NavigationRequest) {
         self.verso.handle_navigation_request(self.window_id, request);
     }
@@ -437,6 +528,12 @@ impl Window {
         match event {
             WindowEvent::RedrawRequested => {
                 self.window.pre_present_notify();
+                if let Some(panel) = &self.panel {
+                    panel.webview.paint();
+                }
+                if let Some(tab) = self.tab_manager.current_tab() {
+                    tab.webview().paint();
+                }
                 self.rendering_context.present();
                 // if let Err(err) = compositor.rendering_context.present(&self.surface) {
                 //     log::warn!("Failed to present surface: {:?}", err);
