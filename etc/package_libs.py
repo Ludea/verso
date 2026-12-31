@@ -119,7 +119,7 @@ if __name__ == '__main__':
     try:
         subprocess.check_call(['cargo', 'build', '--release', '--features', 'packager'])
     except subprocess.CalledProcessError as e:
-        print("cargo build exited with return value %d" % e.returncode)
+        sys.exit(e.returncode)
     
     if sys.platform == "darwin":
         binary = "./target/release/verso"
