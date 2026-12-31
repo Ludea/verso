@@ -71,6 +71,28 @@ flatpak-builder --user --install --force-clean target org.versotile.verso.yml
 flatpak run org.versotile.verso
 ```
 
+#### Video playback and hardware decoding
+
+Verso uses Servo's GStreamer media backend on Linux and macOS. On Linux, the
+GStreamer plugins installed on the host determine which codecs and hardware
+decoders are available. When the matching plugin and GPU driver are present,
+GStreamer can select hardware decoders automatically (for example VA-API
+through the `va` plugin, or V4L2 on supported devices).
+
+For VA-API, install the distribution's GStreamer bad-plugins package and the
+matching VA driver (for example Intel media-driver or Mesa's VA driver). Check
+the available decoder elements with:
+
+```sh
+gst-inspect-1.0 va
+```
+
+Hardware decoding is dependent on the GPU, driver, codec/profile, and GStreamer
+plugin versions. The EGL/OpenGL video path is enabled on Linux; this does not
+guarantee zero-copy presentation for every decoder or driver. macOS currently
+uses GStreamer's regular rendering path, and Windows does not yet enable the
+GStreamer backend.
+
 #### Nix
 
 We also support building Verso in nix shell. But we don't bundle it in nix at the moment.
