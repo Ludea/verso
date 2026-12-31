@@ -118,9 +118,16 @@ pub struct GStreamerRender {
 
 impl GStreamerRender {
     pub fn new(gl_context: Box<dyn PlayerGLContext>) -> Self {
-        GStreamerRender {
-            render: platform::create_render(gl_context),
+        let render = platform::create_render(gl_context);
+        if render.as_ref().is_some_and(|renderer| renderer.is_gl()) {
+            log::info!("Servo Media GStreamer GL texture renderer is active");
+        } else {
+            log::warn!(
+                "Servo Media GStreamer GL texture renderer is unavailable; using CPU-mapped video frames"
+            );
         }
+
+        GStreamerRender { render }
     }
 
     pub fn is_gl(&self) -> bool {
