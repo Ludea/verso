@@ -11,12 +11,14 @@ use std::{cell::RefMut, sync::Once};
 
 #[cfg(any(
     target_os = "windows",
+    target_os = "macos",
     all(target_os = "linux", not(target_env = "ohos"))
 ))]
 use surfman::{Context, Device};
 
 #[cfg(any(
     target_os = "windows",
+    target_os = "macos",
     all(target_os = "linux", not(target_env = "ohos"))
 ))]
 static INITIALIZE_GL_MEDIA: Once = Once::new();
@@ -115,6 +117,7 @@ pub(crate) fn setup_gl_accelerated_media(device: RefMut<'_, Device>, context: Re
 
 #[cfg(any(
     target_os = "windows",
+    target_os = "macos",
     all(target_os = "linux", not(target_env = "ohos"))
 ))]
 fn gl_api(device: &RefMut<'_, Device>, context: &RefMut<'_, Context>) -> servo::MediaGlApi {
