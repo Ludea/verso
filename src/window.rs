@@ -948,13 +948,17 @@ impl Window {
 
         match event {
             WindowEvent::RedrawRequested => {
-                self.window.pre_present_notify();
-                if let Some(panel) = &self.panel {
-                    panel.webview.paint();
+                if let Err(error) = self.rendering_context.make_current() {
+                    log::error!("Failed to make rendering context current: {error:?}");
+                    return;
                 }
                 if let Some(tab) = self.tab_manager.current_tab() {
                     tab.webview().paint();
                 }
+                if let Some(panel) = &self.panel {
+                    panel.webview.paint();
+                }
+                self.window.pre_present_notify();
                 self.rendering_context.present();
                 // if let Err(err) = compositor.rendering_context.present(&self.surface) {
                 //     log::warn!("Failed to present surface: {:?}", err);
