@@ -629,7 +629,11 @@ impl Window {
             .expect("Failed to make the Surfman context current for media initialization");
 
         // Initialize GL accelerated media before ServoBuilder creates the media backend.
-        #[cfg(any(target_os = "windows", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            target_os = "windows",
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         {
             let details = rendering_context.surfman_details();
             crate::accelerated_gl_media::setup_gl_accelerated_media(details.0, details.1);
