@@ -42,6 +42,7 @@ pub trait WebViewMenu {
                     viewport_details: ViewportDetails {
                         size,
                         hidpi_scale_factor,
+                        device_size: window.outer_size().to_f32(),
                     },
                     // Todo: create userContentManager
                     user_content_manager_id: None,
