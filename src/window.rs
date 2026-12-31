@@ -16,7 +16,7 @@ use muda::{MenuEvent, MenuEventReceiver};
 use notify_rust::Image;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{
-    LoadStatus, RenderingContext, Scroll, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
+    LoadStatus, NavigationRequest, RenderingContext, Scroll, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
 };
 #[cfg(any(linux, target_os = "windows"))]
 use winit::window::ResizeDirection;
@@ -117,6 +117,10 @@ struct WindowWebViewDelegate {
 }
 
 impl WebViewDelegate for WindowWebViewDelegate {
+    fn request_navigation(&self, _webview: servo::WebView, request: NavigationRequest) {
+        self.verso.handle_navigation_request(self.window_id, request);
+    }
+
     fn notify_closed(&self, webview: servo::WebView) {
         self.verso
             .windows
