@@ -310,6 +310,18 @@ impl Window {
         size
     }
 
+    fn resize_webviews(&self, size: dpi::PhysicalSize<u32>) {
+        if let Some(panel) = &self.panel {
+            panel.webview.resize(size);
+        }
+
+        let show_tabs = self.tab_manager.count() > 1;
+        let content_size = self.get_content_size(size, show_tabs, self.show_bookmark);
+        for tab in self.tab_manager.tabs() {
+            tab.webview().resize(content_size);
+        }
+    }
+
     /// Send the constellation message to start Panel UI
     pub fn create_panel(&mut self, verso: &Rc<Verso>, initial_url: url::Url) {
         let hidpi_scale_factor = Scale::new(self.scale_factor() as f32);
@@ -442,6 +454,14 @@ impl Window {
         verso: &Rc<Verso>,
         event: &winit::event::WindowEvent,
     ) {
+        match event {
+            WindowEvent::Resized(size) => self.resize_webviews(*size),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.resize_webviews(self.window.inner_size());
+            }
+            _ => {}
+        }
+
         let Some(tab) = self.tab_manager.current_tab() else {
             return;
         };
@@ -450,7 +470,9 @@ impl Window {
         match event {
             WindowEvent::RedrawRequested => {
                 self.window.pre_present_notify();
-                self.rendering_context.present();
+                if let Err(error) = self.rendering_context.present() {
+                    log::warn!("Failed to present Servo rendering context: {error}");
+                }
                 // if let Err(err) = compositor.rendering_context.present(&self.surface) {
                 //     log::warn!("Failed to present surface: {:?}", err);
                 // }
