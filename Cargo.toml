@@ -118,9 +118,6 @@ cargo-packager-resource-resolver = { version = "0.1.1", features = [
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
 servo = { version = "0.9.0", features = ["media-gstreamer"] }
 
-[target.'cfg(target_os = "windows")'.dependencies]
-servo = { version = "0.9.0", features = ["media-gstreamer", "no-wgl"] }
-
 [target.'cfg(not(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))))'.dependencies]
 servo = "0.9.0"
 
@@ -132,6 +129,7 @@ notify-rust = "4.11.5"
 muda = "0.15"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+servo = { version = "0.9.0", features = ["media-gstreamer", "no-wgl"] }
 winapi = { version = "0.3", features = ["d3d11"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
