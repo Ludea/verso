@@ -451,15 +451,15 @@ impl WebViewDelegate for WindowWebViewDelegate {
                     .show();
 
                 match dialog {
-                    servo::webview_delegate::SimpleDialog::Alert(alert) => alert.confirm(),
-                    servo::webview_delegate::SimpleDialog::Confirm(confirm) => {
+                    servo::SimpleDialog::Alert(alert) => alert.confirm(),
+                    servo::SimpleDialog::Confirm(confirm) => {
                         if result == rfd::MessageDialogResult::Ok {
                             confirm.confirm();
                         } else {
                             confirm.dismiss();
                         }
                     }
-                    servo::webview_delegate::SimpleDialog::Prompt(prompt) => {
+                    servo::SimpleDialog::Prompt(prompt) => {
                         log::warn!("JavaScript prompt() is not supported by the native dialog backend");
                         prompt.dismiss();
                     }
@@ -486,7 +486,7 @@ impl WebViewDelegate for WindowWebViewDelegate {
     fn load_web_resource(
         &self,
         webview: servo::WebView,
-        load: servo::webview_delegate::WebResourceLoad,
+        load: servo::WebResourceLoad,
     ) {
         let request_url = match url::Url::parse(load.request().url.as_str()) {
             Ok(url) => url,
