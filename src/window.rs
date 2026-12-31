@@ -822,6 +822,9 @@ impl Window {
                 self.hide_ime();
             }
         }
+        if let Some(panel) = &self.panel {
+            panel.webview.set_focused(false);
+        }
 
         let show_tab = self.tab_manager.count() >= 1;
         let content_size = self.get_content_size(self.size(), show_tab, self.show_bookmark);
@@ -908,6 +911,9 @@ impl Window {
         }
 
         if let Some(tab) = self.tab_manager.activate_tab(tab_id) {
+            if let Some(panel) = &self.panel {
+                panel.webview.set_focused(false);
+            }
             tab.webview().show();
             tab.webview().set_focused(self.window.has_focus());
             tab.webview().resize(size);
@@ -931,10 +937,14 @@ impl Window {
             _ => {}
         }
 
-        let Some(tab) = self.tab_manager.current_tab() else {
+        let Some(webview) = self
+            .tab_manager
+            .current_tab()
+            .map(|tab| tab.webview().clone())
+            .or_else(|| self.panel.as_ref().map(|panel| panel.webview.clone()))
+        else {
             return;
         };
-        let webview = tab.webview();
 
         match event {
             WindowEvent::RedrawRequested => {
@@ -951,8 +961,12 @@ impl Window {
                 // }
             }
             WindowEvent::Focused(focused) => {
-                if let Some(tab) = self.tab_manager.current_tab() {
-                    tab.webview().set_focused(*focused);
+                if let Some(target) = self
+                    .focused_webview_id
+                    .and_then(|id| self.webview_by_id(id))
+                    .or_else(|| self.tab_manager.current_tab().map(|tab| tab.webview().clone()))
+                {
+                    target.set_focused(*focused);
                 }
                 if !focused && self.ime_control_id.take().is_some() {
                     self.hide_ime();
@@ -972,10 +986,15 @@ impl Window {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.mouse_position.set(None);
-                self.hovering_webview = None;
-                webview.notify_input_event(InputEvent::MouseLeftViewport(
-                    servo::MouseLeftViewportEvent::default(),
-                ));
+                if let Some(target) = self
+                    .hovering_webview
+                    .take()
+                    .and_then(|id| self.webview_by_id(id))
+                {
+                    target.notify_input_event(InputEvent::MouseLeftViewport(
+                        servo::MouseLeftViewportEvent::default(),
+                    ));
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_position.set(Some(*position));
@@ -1042,7 +1061,21 @@ impl Window {
                     ElementState::Released => MouseButtonAction::Up,
                 };
 
-                webview.notify_input_event(InputEvent::MouseButton(MouseButtonEvent::new(
+                let target = self
+                    .hovering_webview
+                    .and_then(|id| self.webview_by_id(id))
+                    .unwrap_or_else(|| webview.clone());
+                let target_id = target.id();
+                if self.focused_webview_id != Some(target_id) {
+                    if let Some(previous_id) = self.focused_webview_id
+                        && let Some(previous) = self.webview_by_id(previous_id)
+                    {
+                        previous.set_focused(false);
+                    }
+                    target.set_focused(true);
+                    self.focused_webview_id = Some(target_id);
+                }
+                target.notify_input_event(InputEvent::MouseButton(MouseButtonEvent::new(
                     action,
                     button,
                     point.into(),
@@ -1050,7 +1083,11 @@ impl Window {
             }
             WindowEvent::PinchGesture { delta, .. } => {
                 let center = self.mouse_position.get().unwrap_or_default();
-                webview.adjust_pinch_zoom(
+                let target = self
+                    .hovering_webview
+                    .and_then(|id| self.webview_by_id(id))
+                    .unwrap_or_else(|| webview.clone());
+                target.adjust_pinch_zoom(
                     *delta as f32 + 1.0,
                     Point2D::new(center.x as f32, center.y as f32),
                 );
@@ -1093,7 +1130,11 @@ impl Window {
                 // };
                 let scroll = Scroll::Delta(DeviceVector2D::new(dx as f32, dy as f32).into());
                 let point = DevicePoint::new(point.x as f32, point.y as f32).into();
-                webview.notify_scroll_event(scroll, point);
+                let target = self
+                    .hovering_webview
+                    .and_then(|id| self.webview_by_id(id))
+                    .unwrap_or_else(|| webview.clone());
+                target.notify_scroll_event(scroll, point);
             }
             // Crashes at the moment, need to fully migrate the touch if we want this
             // WindowEvent::Touch(touch) => {
@@ -1144,7 +1185,12 @@ impl Window {
                 };
 
                 if let Some(ime_event) = ime_event {
-                    webview.notify_input_event(InputEvent::Ime(ime_event));
+                    if let Some(target) = self
+                        .focused_webview_id
+                        .and_then(|id| self.webview_by_id(id))
+                    {
+                        target.notify_input_event(InputEvent::Ime(ime_event));
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -1165,13 +1211,13 @@ impl Window {
                 let event = keyboard_event_from_winit(event, self.modifiers_state.get());
                 log::trace!("Verso is handling {:?}", event);
 
-                drop(webview);
                 /* Window operation keyboard shortcut */
                 if self.handle_keyboard_shortcut(verso, &event.event) {
                     return;
                 }
-                let webview = self.tab_manager.current_tab().unwrap().webview();
-                webview.notify_input_event(InputEvent::Keyboard(event));
+                if let Some(target) = self.webview_by_id(webview_id) {
+                    target.notify_input_event(InputEvent::Keyboard(event));
+                }
             }
             WindowEvent::ThemeChanged(theme) => {
                 let theme = to_servo_theme(Some(theme));
@@ -1243,6 +1289,18 @@ impl Window {
     /// Scale factor of the window. This is also known as HIDPI.
     pub fn scale_factor(&self) -> f64 {
         self.window.scale_factor()
+    }
+
+    /// Return a live WebView by its identifier.
+    fn webview_by_id(&self, id: WebViewId) -> Option<servo::WebView> {
+        if let Some(panel) = &self.panel
+            && panel.webview.id() == id
+        {
+            return Some(panel.webview.clone());
+        }
+        self.tab_manager
+            .tab(id)
+            .map(|tab| tab.webview().clone())
     }
 
     /// Check if the window has such webview.
@@ -1394,11 +1452,11 @@ impl Window {
     /// returns the [`WebViewId`] of that webview
     fn forward_mouse_move(&self, point: DevicePoint) -> Option<WebViewId> {
         for webview in [
-            self.tab_manager.current_tab().map(|tab| tab.webview()),
             self.panel
                 .as_ref()
                 .map(|panel| panel.webview.clone())
                 .as_ref(),
+            self.tab_manager.current_tab().map(|tab| tab.webview()),
         ]
         .into_iter()
         .flatten()
