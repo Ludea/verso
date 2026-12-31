@@ -98,7 +98,7 @@ mime = "0.3"
 uuid = { workspace = true }
 rfd = "0.15"
 bitflags = "2.9"
-surfman = { version = "0.14", features = ["sm-angle-default"] }
+surfman = { version = "0.14", features = ["sm-angle-default", "sm-angle-builtin"] }
 # Servo repo crates
 servo-constellation-traits = "0.9.0"
 servo-embedder-traits = "0.9.0"
