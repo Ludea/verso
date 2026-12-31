@@ -101,6 +101,8 @@ jobs:
           sudo installer -pkg runtime.pkg -target /
           curl --fail --location --retry 3 https://gstreamer.freedesktop.org/data/pkg/osx/1.26.10/gstreamer-1.0-devel-1.26.10-universal.pkg -o develop.pkg
           sudo installer -pkg develop.pkg -target /
+          echo "/Library/Frameworks/GStreamer.framework/Versions/1.0/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
 
       - name: Check
         run: cargo check
