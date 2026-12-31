@@ -10,7 +10,7 @@ repository = "https://github.com/versotile-org/verso"
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
-ipc-channel = "0.20"
+ipc-channel = "0.23"
 bincode = "1"
 url = { version = "2.5.2", features = ["serde"] }
 log = "0.4"
@@ -87,7 +87,7 @@ getopts = "0.2.17"
 # glutin = "0.32.0"
 # glutin-winit = "0.5.0"
 ipc-channel = { workspace = true }
-keyboard-types = { version = "0.8.0", features = ["webdriver", "serde"] }
+keyboard-types = { version = "0.8.3", features = ["webdriver", "serde"] }
 log = { workspace = true }
 raw-window-handle = { version = "0.6", features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
@@ -106,19 +106,19 @@ mime = "0.3"
 uuid = { workspace = true }
 rfd = "0.15"
 bitflags = "2.9"
-surfman = "0.11"
+surfman = "0.14"
 # Servo repo crates
-servo = " 0.1.0"
-servo-constellation-traits = "0.1.0"
-servo-embedder-traits = "0.1.0"
-servo-geometry = "0.1.0"
-servo-base = "0.1.0"
-servo-net = "0.1.0"
-servo-net-traits = "0.1.0"
-servo-paint-api = "0.1.0"
-servo-url = "0.1.0"
-servo-media-player = "0.1.0"
-webrender_api = "0.68.0"
+servo = "0.9.0"
+servo-constellation-traits = "0.9.0"
+servo-embedder-traits = "0.9.0"
+servo-geometry = "0.9.0"
+servo-base = "0.9.0"
+servo-net = "0.9.0"
+servo-net-traits = "0.9.0"
+servo-paint-api = "0.9.0"
+servo-url = "0.9.0"
+servo-media-player = "0.9.0"
+webrender_api = "0.70.0"
 
 # Packager feature
 cargo-packager-resource-resolver = { version = "0.1.1", features = [
