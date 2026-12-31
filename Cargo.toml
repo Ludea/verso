@@ -148,3 +148,8 @@ lto = true
 # Tell clippy to allow e.g. #[cfg(macos)]
 [lints.rust]
 unexpected_cfgs = "allow"
+
+[patch.crates-io]
+# Servo Media 0.9 only enables its Unix GL renderer on Unix targets. The
+# local patch also enables the same EGL texture interop on Windows/ANGLE.
+servo-media-gstreamer = { path = "vendor/servo-media-gstreamer" }
