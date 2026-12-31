@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "1.26.10"
-          $root = "C:\\gstreamer\\1.0\\msvc_x86_64"
+          $root = "C:\gstreamer\1.0\msvc_x86_64"
           $baseUrl = "https://gstreamer.freedesktop.org/data/pkg/windows/$version/msvc"
           $packages = @(
             "gstreamer-1.0-msvc-x86_64-$version.msi",
@@ -90,8 +90,7 @@ jobs:
             }
           }
           "GSTREAMER_1_0_ROOT_MSVC_X86_64=$root" >> $env:GITHUB_ENV
-          "PKG_CONFIG_PATH=$root\\lib\\pkgconfig" >> $env:GITHUB_ENV
-          "$root\\bin" >> $env:GITHUB_PATH
+          "$root\bin" >> $env:GITHUB_PATH
 
       - name: Install Python
         uses: actions/setup-python@v6
@@ -100,6 +99,20 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Install pkg-config
+        run: choco install pkgconfiglite --no-progress -y
+
+      - name: Configure GStreamer pkg-config
+        shell: pwsh
+        run: |
+          $root = $env:GSTREAMER_1_0_ROOT_MSVC_X86_64
+          "PKG_CONFIG_PATH=$(Join-Path $root "lib\pkgconfig")" >> $env:GITHUB_ENV
+          if (-not (Get-Command pkg-config -ErrorAction SilentlyContinue)) {
+            throw "pkg-config was not found on PATH"
+          }
+          pkg-config --modversion glib-2.0
+          pkg-config --modversion gstreamer-1.0
 
       # Mozangle needs Clang 19+
       # see https://github.com/tauri-apps/verso/actions/runs/15916377747/job/44894669786?pr=20
