@@ -9,12 +9,12 @@ use servo_base::id::WebViewId;
 use webrender_api::units::{DeviceRect, DeviceSize};
 //use servo_em::{EmbedderMsg};
 use euclid::{Point2D, Scale, Size2D};
-use keyboard_types::{KeyState, KeyboardEvent, Modifiers};
+use keyboard_types::{CompositionEvent, CompositionState, KeyState, KeyboardEvent, Modifiers};
 #[cfg(linux)]
 use notify_rust::Image;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{
-    EmbedderControl, EmbedderControlId, LoadStatus, NavigationRequest, RenderingContext, Scroll,
+    EmbedderControl, EmbedderControlId, ImeEvent, LoadStatus, NavigationRequest, RenderingContext, Scroll,
     WebViewBuilder, WebViewDelegate, WindowRenderingContext,
 };
 #[cfg(any(linux, target_os = "windows"))]
@@ -846,69 +846,30 @@ impl Window {
             //     );
             // }
             WindowEvent::ModifiersChanged(modifier) => self.modifiers_state.set(modifier.state()),
-            WindowEvent::Ime(_) => {
-                // let webview_id = match self.focused_webview_id {
-                //     Some(webview_id) => webview_id,
-                //     None => {
-                //         log::trace!("No focused webview, skipping Ime event.");
-                //         return;
-                //     }
-                // };
-                // if !self.has_webview(webview_id) {
-                //     log::trace!(
-                //         "Webview {:?} doesn't exist, skipping Ime event.",
-                //         webview_id
-                //     );
-                //     return;
-                // }
+            WindowEvent::Ime(event) => {
+                let ime_event = match event {
+                    winit::event::Ime::Enabled => Some(ImeEvent::Composition(CompositionEvent {
+                        state: CompositionState::Start,
+                        data: String::new(),
+                    })),
+                    winit::event::Ime::Preedit(text, _) => {
+                        Some(ImeEvent::Composition(CompositionEvent {
+                            state: CompositionState::Update,
+                            data: text.clone(),
+                        }))
+                    }
+                    winit::event::Ime::Commit(text) => {
+                        Some(ImeEvent::Composition(CompositionEvent {
+                            state: CompositionState::End,
+                            data: text.clone(),
+                        }))
+                    }
+                    winit::event::Ime::Disabled => Some(ImeEvent::Dismissed),
+                };
 
-                // match event {
-                //     Ime::Commit(text) => {
-                //         let text = text.clone();
-                //         forward_input_event(
-                //             compositor,
-                //             webview_id,
-                //             sender,
-                //             InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                //                 state: CompositionState::End,
-                //                 data: text,
-                //             })),
-                //         );
-                //     }
-                //     Ime::Enabled => {
-                //         forward_input_event(
-                //             compositor,
-                //             webview_id,
-                //             sender,
-                //             InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                //                 state: CompositionState::Start,
-                //                 data: String::new(),
-                //             })),
-                //         );
-                //     }
-                //     Ime::Preedit(text, _) => {
-                //         forward_input_event(
-                //             compositor,
-                //             webview_id,
-                //             sender,
-                //             InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                //                 state: CompositionState::Update,
-                //                 data: text.to_string(),
-                //             })),
-                //         );
-                //     }
-                //     Ime::Disabled => {
-                //         forward_input_event(
-                //             compositor,
-                //             webview_id,
-                //             sender,
-                //             InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                //                 state: CompositionState::End,
-                //                 data: String::new(),
-                //             })),
-                //         );
-                //     }
-                // }
+                if let Some(ime_event) = ime_event {
+                    webview.notify_input_event(InputEvent::Ime(ime_event));
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let webview_id = match self.focused_webview_id {
