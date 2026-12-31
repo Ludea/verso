@@ -122,7 +122,9 @@ native Surfman context on all three desktop platforms:
 
 The renderer requires GStreamer's `glsinkbin` and `glupload` elements. Verso
 checks both before enabling the GL path and logs whether GL texture rendering
-was activated or whether it fell back to CPU-mapped frames. When active,
+was activated or whether it fell back to CPU-mapped frames. GStreamer also logs
+the decoder element and class selected for each playback pipeline, making it
+possible to verify whether a hardware decoder was actually chosen. When active,
 GStreamer exports GL texture IDs to Servo/WebRender rather than mapping every
 video frame into CPU memory.
 
