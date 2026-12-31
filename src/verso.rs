@@ -1,9 +1,6 @@
-use crossbeam_channel::Sender;
 use ipc_channel::ipc::{self, IpcSender};
 use ipc_channel::router::ROUTER;
 use servo::{EventLoopWaker, UserContentManager, WebResourceResponse};
-
-use servo_constellation_traits::EmbedderToConstellationMessage;
 
 use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 //use net::resource_thread;
@@ -654,14 +651,4 @@ impl EventLoopWaker for Waker {
 
 // A logger that logs to two downstream loggers.
 // This should probably be in the log crate.
-
-pub(crate) fn send_to_constellation(
-    sender: &Sender<EmbedderToConstellationMessage>,
-    msg: EmbedderToConstellationMessage,
-) {
-    let variant_name: &str = (&msg).into();
-    if let Err(e) = sender.send(msg) {
-        log::warn!("Sending {variant_name} to constellation failed: {e:?}");
-    }
-}
 
