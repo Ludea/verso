@@ -554,6 +554,16 @@ fn prefer_hardware_video_decoders() {
         #[cfg(target_os = "linux")]
         "nvav1dec",
         #[cfg(target_os = "linux")]
+        "nvmpeg2videodec",
+        #[cfg(target_os = "linux")]
+        "vulkanh264dec",
+        #[cfg(target_os = "linux")]
+        "vulkanh265dec",
+        #[cfg(target_os = "linux")]
+        "vulkanav1dec",
+        #[cfg(target_os = "linux")]
+        "vampeg2dec",
+        #[cfg(target_os = "linux")]
         "v4l2h264dec",
         #[cfg(target_os = "linux")]
         "v4l2h265dec",
