@@ -1001,15 +1001,27 @@ impl Render for RenderUnix {
         }
 
         #[cfg(target_os = "windows")]
-        match d3d11_context::configure_pipeline(pipeline, appsink) {
-            Ok(true) => {
-                log::info!("GStreamer is using the shared Surfman D3D11 device and WGL texture interop");
-                self.d3d11_sink_enabled.store(true, std::sync::atomic::Ordering::Release);
-                self.video_sink_setup.store(true, std::sync::atomic::Ordering::Release);
-                return Ok(());
-            },
-            Ok(false) => log::warn!("GStreamer D3D11 video path is unavailable; using the GL upload fallback"),
-            Err(error) => log::warn!("Could not configure the shared GStreamer D3D11 video path: {error}; using the GL upload fallback"),
+        if self.wgl_interop_available && self.interop_context.is_some() {
+            match d3d11_context::configure_pipeline(pipeline, appsink) {
+                Ok(true) => {
+                    log::info!(
+                        "GStreamer is using the shared Surfman D3D11 device and direct WGL texture interop"
+                    );
+                    self.d3d11_sink_enabled.store(true, std::sync::atomic::Ordering::Release);
+                    self.video_sink_setup.store(true, std::sync::atomic::Ordering::Release);
+                    return Ok(());
+                },
+                Ok(false) => log::warn!(
+                    "GStreamer D3D11 video path is unavailable; using the shared GL upload path"
+                ),
+                Err(error) => log::warn!(
+                    "Could not configure the shared GStreamer D3D11 video path: {error}; using the shared GL upload path"
+                ),
+            }
+        } else {
+            log::info!(
+                "WGL_NV_DX_interop is unavailable; keeping the standard shared GL video path instead of enabling a D3D11 sink that would require CPU readback"
+            );
         }
 
         let vsinkbin = gstreamer::ElementFactory::make("glsinkbin")
