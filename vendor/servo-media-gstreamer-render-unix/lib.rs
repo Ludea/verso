@@ -502,12 +502,15 @@ mod d3d11_context {
                     *lock_count
                 );
             }
-            let gl_context = self.gl_context.clone();
-            let (sender, receiver) = mpsc::sync_channel(1);
-            gl_context.thread_add(move |_| {
+
+            // Do not block a Servo/GStreamer teardown thread waiting for the
+            // GL thread. The closure owns the final COM reference and releases
+            // it only after WGL has successfully unlocked and unregistered the
+            // texture. If the GL context is already shutting down, retaining
+            // the native objects is safer than freeing a resource still used
+            // by the driver.
+            self.gl_context.clone().thread_add(move |_| {
                 // SAFETY: thread_add makes the shared WGL context current.
-                // WGL requires the interop object to be unlocked before it is
-                // unregistered; never destroy it if recovery fails.
                 let unlocked = if needs_unlock {
                     unsafe {
                         servo_media_wgl_dx_unlock_texture(
@@ -518,41 +521,35 @@ mod d3d11_context {
                 } else {
                     1
                 };
-                let destroyed = if unlocked != 0 {
-                    unsafe {
-                        servo_media_wgl_dx_destroy_texture(
-                            interop_object as *mut c_void,
-                            texture_id,
-                        )
-                    }
-                } else {
-                    0
-                };
-                if sender.send((unlocked, destroyed)).is_err() {
-                    log::debug!("WGL texture destruction receiver was dropped");
-                }
-            });
-            match receiver.recv() {
-                Ok((unlocked, destroyed)) if destroyed != 0 => {
-                    if needs_unlock {
-                        log::warn!("Recovered a WGL/D3D11 texture lock during final cleanup");
-                    }
-                    unsafe { servo_media_wgl_dx_release_resource(resource as *mut c_void) };
-                },
-                Ok((0, _)) => {
+                if unlocked == 0 {
                     log::error!(
                         "Could not unlock a WGL/D3D11 texture during final cleanup; retaining its interop and COM resources"
                     );
-                },
-                Ok((_, _)) | Err(_) => {
-                    log::warn!(
+                    return;
+                }
+
+                // SAFETY: the interop object is now unlocked on its owning GL thread.
+                let destroyed = unsafe {
+                    servo_media_wgl_dx_destroy_texture(
+                        interop_object as *mut c_void,
+                        texture_id,
+                    )
+                };
+                if destroyed != 0 {
+                    if needs_unlock {
+                        log::warn!("Recovered a WGL/D3D11 texture lock during final cleanup");
+                    }
+                    // SAFETY: this is the cache's matching AddRef, performed
+                    // after successful WGL unregister and texture deletion.
+                    unsafe { servo_media_wgl_dx_release_resource(resource as *mut c_void) };
+                } else {
+                    log::error!(
                         "Could not unregister a cached WGL/D3D11 texture; retaining its COM reference"
                     );
-                },
-            }
+                }
+            });
         }
     }
-
     #[derive(MallocSizeOf)]
     struct D3D11GStreamerBuffer {
         #[ignore_malloc_size_of = "GStreamer owns the underlying D3D11 memory"]
