@@ -64,6 +64,12 @@ jobs:
 
       - name: Check
         run: cargo check
+
+      - name: Test GStreamer CPU video frame packing
+        run: cargo test -p servo-media-gstreamer --lib
+
+      - name: Test GStreamer CPU video frame packing
+        run: cargo test -p servo-media-gstreamer --lib
   check-windows:
     runs-on: windows-latest
     steps:
@@ -148,8 +154,11 @@ jobs:
       - name: Check
         run: cargo check
 
+      - name: Test GStreamer CPU video frame packing
+        run: cargo test -p servo-media-gstreamer --lib
+
       - name: Test Windows D3D11 video frame handling
-        run: cargo test --manifest-path vendor/servo-media-gstreamer-render-unix/Cargo.toml --lib cpu_video_tests
+        run: cargo test -p servo-media-gstreamer-render-unix --lib cpu_video_tests
 
       - name: Upload resolved Cargo.lock
         if: always()
