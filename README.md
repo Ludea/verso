@@ -116,12 +116,22 @@ Hardware decoding depends on the GPU, driver, codec/profile, and installed GStre
 plugins. Verso patches Servo Media 0.9 so its GL texture renderer can use the
 native Surfman context on all three desktop platforms:
 
-- Linux: EGL contexts from Wayland and X11.
-- Windows: WGL with Surfman's native D3D11 device. On drivers exposing
-  `WGL_NV_DX_interop`, D3D11 video textures are imported into the shared GL
-  context without a CPU readback; unsupported formats or drivers use the
-  explicit system-memory fallback.
-- macOS: CGL.
+- Linux: EGL contexts from Wayland and X11. VA-API and V4L2 decoders can
+  negotiate DMA-BUF output; GStreamer's `glupload` imports compatible DRM
+  formats and modifiers into EGL/GL textures. NVIDIA NVDEC and Intel Quick Sync
+  are also preferred when their plugins and compatible GL/VA memory paths are
+  available.
+- Windows: WGL with Surfman's native D3D11 device. D3D11, NVIDIA NVDEC, and
+  Intel Quick Sync decoders can negotiate D3D11 memory. The pipeline converts
+  frames to BGRA on the D3D11 device and, on drivers exposing
+  `WGL_NV_DX_interop`, imports those textures into the shared GL context
+  without a CPU readback. If the interop extension or compatible elements are
+  unavailable, Verso uses the shared GL upload path instead of enabling a
+  D3D11 sink that would force CPU mapping.
+- macOS: CGL. VideoToolbox's `vtdec_hw` exposes GL-memory output; GStreamer's
+  Apple GL-memory implementation uses IOSurface-backed textures so compatible
+  frames can be shared with the GL renderer without mapping every frame to
+  system memory.
 
 The Linux/macOS GL renderer and the Windows fallback path require GStreamer's
 `glsinkbin` and `glupload` elements. Windows additionally uses the
