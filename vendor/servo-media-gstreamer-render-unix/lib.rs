@@ -663,6 +663,15 @@ mod d3d11_context {
         let buffer = sample.buffer_owned()?;
         let caps = sample.caps()?;
         let info = gstreamer_video::VideoInfo::from_caps(caps).ok()?;
+        // The D3D11 sink negotiates BGRA explicitly. Do not reinterpret a
+        // different four-byte format as BGRA in the CPU fallback.
+        if info.format() != gstreamer_video::VideoFormat::Bgra {
+            log::warn!(
+                "Cannot map D3D11 fallback frame with unexpected pixel format {:?}",
+                info.format()
+            );
+            return None;
+        }
         let frame = gstreamer_video::VideoFrame::from_buffer_readable(buffer, &info).ok()?;
         let width = i32::try_from(info.width()).ok()?;
         let height = i32::try_from(info.height()).ok()?;
@@ -687,7 +696,7 @@ mod d3d11_context {
                 frame,
                 stride,
                 row_bytes,
-                height: info.height() as usize,
+                height: height_usize,
             }),
         )
     }
