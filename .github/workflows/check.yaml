@@ -40,7 +40,7 @@ jobs:
             libgles2-mesa-dev libglib2.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-good libgstreamer-plugins-good1.0-dev \
             gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-dev \
-            gstreamer1.0-plugins-ugly gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-ugly gstreamer1.0-plugins-base gstreamer1.0-vaapi \
             libgstreamer-plugins-base1.0-dev gstreamer1.0-libav \
             libgstrtspserver-1.0-dev gstreamer1.0-tools libges-1.0-dev \
             libharfbuzz-dev liblzma-dev libunwind-dev libvulkan1 \
@@ -60,6 +60,7 @@ jobs:
           gst-inspect-1.0 glsinkbin
           gst-inspect-1.0 glupload
           gst-inspect-1.0 va || echo "GStreamer VA hardware elements are not exposed by this CI runner; runtime acceleration must be tested on a supported GPU"
+          gst-inspect-1.0 vaapi || echo "Legacy GStreamer VA-API elements are unavailable; runtime acceleration must be tested on a supported GPU"
 
       - name: Check
         run: cargo check
