@@ -82,6 +82,7 @@ int32_t servo_media_wgl_dx_import_texture(
     PFNWGLDXUNLOCKOBJECTSNV unlock_objects = NULL;
     HANDLE object;
     GLuint texture = 0;
+    GLint previous_texture = 0;
 
     if (!interop_device || !d3d11_resource || !texture_id || !interop_object)
         return 0;
@@ -92,6 +93,7 @@ int32_t servo_media_wgl_dx_import_texture(
             &register_object, &unregister_object, &lock_objects, &unlock_objects))
         return 0;
 
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture);
     glGenTextures(1, &texture);
     if (!texture)
         return 0;
@@ -109,17 +111,21 @@ int32_t servo_media_wgl_dx_import_texture(
         GL_TEXTURE_2D,
         0 /* WGL_ACCESS_READ_ONLY_NV */);
     if (!object) {
+        glBindTexture(GL_TEXTURE_2D, (GLuint)previous_texture);
         glDeleteTextures(1, &texture);
         return 0;
     }
 
     if (!lock_objects((HANDLE)interop_device, 1, &object)) {
-        unregister_object(object);
-        glDeleteTextures(1, &texture);
+        // Do not delete a GL texture while WGL still has it registered.
+        if (unregister_object(object))
+            glDeleteTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)previous_texture);
         return 0;
     }
 
     glFlush();
+    glBindTexture(GL_TEXTURE_2D, (GLuint)previous_texture);
     *texture_id = texture;
     *interop_object = object;
     return 1;
