@@ -324,7 +324,7 @@ mod d3d11_context {
             }),
         ) else {
             // The interop object was locked before constructing the Servo frame.
-            // If Servo rejects the dimensions, release that lock explicitly:
+            // If the buffer cannot expose its texture, release that lock explicitly:
             // the cache retains its Arc and therefore would not run Drop here.
             if let Err(error) = unlock_cached_texture(&texture) {
                 log::warn!("Could not unlock rejected D3D11 video frame: {error}");
