@@ -485,27 +485,70 @@ mod d3d11_context {
     impl Drop for InteropTexture {
         fn drop(&mut self) {
             let resource = self.resource;
+            let interop_device = self.interop_device;
             let interop_object = self.interop_object;
             let texture_id = self.texture_id;
+            // A failed frame unlock leaves the native WGL object locked even
+            // though the Rust frame reference is gone. Recover that lock on
+            // the GL thread before unregistering the object.
+            let lock_count = self
+                .lock_count
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let needs_unlock = *lock_count > 0;
+            if *lock_count > 1 {
+                log::error!(
+                    "Destroying a D3D11 texture with {} outstanding frame lock references",
+                    *lock_count
+                );
+            }
             let gl_context = self.gl_context.clone();
             let (sender, receiver) = mpsc::sync_channel(1);
             gl_context.thread_add(move |_| {
-                // SAFETY: All frame references have released their WGL lock
-                // before the cache drops this final registration.
-                let destroyed = unsafe {
-                    servo_media_wgl_dx_destroy_texture(
-                        interop_object as *mut c_void,
-                        texture_id,
-                    )
+                // SAFETY: thread_add makes the shared WGL context current.
+                // WGL requires the interop object to be unlocked before it is
+                // unregistered; never destroy it if recovery fails.
+                let unlocked = if needs_unlock {
+                    unsafe {
+                        servo_media_wgl_dx_unlock_texture(
+                            interop_device as *mut c_void,
+                            interop_object as *mut c_void,
+                        )
+                    }
+                } else {
+                    1
                 };
-                if sender.send(destroyed).is_err() {
+                let destroyed = if unlocked != 0 {
+                    unsafe {
+                        servo_media_wgl_dx_destroy_texture(
+                            interop_object as *mut c_void,
+                            texture_id,
+                        )
+                    }
+                } else {
+                    0
+                };
+                if sender.send((unlocked, destroyed)).is_err() {
                     log::debug!("WGL texture destruction receiver was dropped");
                 }
             });
-            if receiver.recv().unwrap_or(0) != 0 {
-                unsafe { servo_media_wgl_dx_release_resource(resource as *mut c_void) };
-            } else {
-                log::warn!("Could not unregister a cached WGL/D3D11 texture; retaining its COM reference");
+            match receiver.recv() {
+                Ok((unlocked, destroyed)) if destroyed != 0 => {
+                    if needs_unlock {
+                        log::warn!("Recovered a WGL/D3D11 texture lock during final cleanup");
+                    }
+                    unsafe { servo_media_wgl_dx_release_resource(resource as *mut c_void) };
+                },
+                Ok((0, _)) => {
+                    log::error!(
+                        "Could not unlock a WGL/D3D11 texture during final cleanup; retaining its interop and COM resources"
+                    );
+                },
+                Ok((_, _)) | Err(_) => {
+                    log::warn!(
+                        "Could not unregister a cached WGL/D3D11 texture; retaining its COM reference"
+                    );
+                },
             }
         }
     }
