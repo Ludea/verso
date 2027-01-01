@@ -614,14 +614,25 @@ mod d3d11_context {
         let caps = sample.caps()?;
         let info = gstreamer_video::VideoInfo::from_caps(caps).ok()?;
         let frame = gstreamer_video::VideoFrame::from_buffer_readable(buffer, &info).ok()?;
-        let stride = usize::try_from(*frame.plane_stride().first()?).ok()?;
-        let row_bytes = (info.width() as usize).checked_mul(4)?;
-        if stride < row_bytes {
+        let width = i32::try_from(info.width()).ok()?;
+        let height = i32::try_from(info.height()).ok()?;
+        let width_usize = usize::try_from(info.width()).ok()?;
+        let height_usize = usize::try_from(info.height()).ok()?;
+        if width == 0 || height == 0 {
             return None;
         }
+
+        let stride = usize::try_from(*frame.plane_stride().first()?).ok()?;
+        let row_bytes = width_usize.checked_mul(4)?;
+        if stride == 0 || stride < row_bytes {
+            return None;
+        }
+        stride.checked_mul(height_usize)?;
+        row_bytes.checked_mul(height_usize)?;
+
         VideoFrame::new(
-            info.width() as i32,
-            info.height() as i32,
+            width,
+            height,
             std::sync::Arc::new(CpuGStreamerBuffer {
                 frame,
                 stride,
