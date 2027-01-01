@@ -591,6 +591,7 @@ mod d3d11_context {
         fn to_vec(&self) -> Option<VideoFrameData> {
             let data = self.frame.plane_data(0).ok()?;
             let required_size = self.stride.checked_mul(self.height)?;
+            let packed_size = self.row_bytes.checked_mul(self.height)?;
             if data.len() < required_size {
                 return None;
             }
@@ -599,7 +600,7 @@ mod d3d11_context {
                     data[..required_size].to_vec(),
                 )));
             }
-            let mut packed = Vec::with_capacity(self.row_bytes * self.height);
+            let mut packed = Vec::with_capacity(packed_size);
             for row in data.chunks_exact(self.stride).take(self.height) {
                 packed.extend_from_slice(&row[..self.row_bytes]);
             }
@@ -614,7 +615,7 @@ mod d3d11_context {
         let info = gstreamer_video::VideoInfo::from_caps(caps).ok()?;
         let frame = gstreamer_video::VideoFrame::from_buffer_readable(buffer, &info).ok()?;
         let stride = usize::try_from(*frame.plane_stride().first()?).ok()?;
-        let row_bytes = info.width() as usize * 4;
+        let row_bytes = (info.width() as usize).checked_mul(4)?;
         if stride < row_bytes {
             return None;
         }
