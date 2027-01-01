@@ -587,24 +587,74 @@ mod d3d11_context {
         height: usize,
     }
 
+    fn pack_cpu_video_rows(
+        data: &[u8],
+        stride: usize,
+        row_bytes: usize,
+        height: usize,
+    ) -> Option<Vec<u8>> {
+        if stride == 0 || row_bytes == 0 || row_bytes > stride || height == 0 {
+            return None;
+        }
+
+        let required_size = stride.checked_mul(height)?;
+        let packed_size = row_bytes.checked_mul(height)?;
+        if data.len() < required_size {
+            return None;
+        }
+        if stride == row_bytes {
+            return Some(data[..required_size].to_vec());
+        }
+
+        let mut packed = Vec::with_capacity(packed_size);
+        for row in data[..required_size].chunks_exact(stride) {
+            packed.extend_from_slice(&row[..row_bytes]);
+        }
+        (packed.len() == packed_size).then_some(packed)
+    }
+
     impl Buffer for CpuGStreamerBuffer {
         fn to_vec(&self) -> Option<VideoFrameData> {
             let data = self.frame.plane_data(0).ok()?;
-            let required_size = self.stride.checked_mul(self.height)?;
-            let packed_size = self.row_bytes.checked_mul(self.height)?;
-            if data.len() < required_size {
-                return None;
-            }
-            if self.stride == self.row_bytes {
-                return Some(VideoFrameData::Raw(std::sync::Arc::new(
-                    data[..required_size].to_vec(),
-                )));
-            }
-            let mut packed = Vec::with_capacity(packed_size);
-            for row in data.chunks_exact(self.stride).take(self.height) {
-                packed.extend_from_slice(&row[..self.row_bytes]);
-            }
+            let packed = pack_cpu_video_rows(data, self.stride, self.row_bytes, self.height)?;
             Some(VideoFrameData::Raw(std::sync::Arc::new(packed)))
+        }
+    }
+
+    #[cfg(test)]
+    mod cpu_video_tests {
+        use super::pack_cpu_video_rows;
+
+        #[test]
+        fn packs_rows_without_padding() {
+            assert_eq!(
+                pack_cpu_video_rows(&[1, 2, 3, 4], 2, 2, 2),
+                Some(vec![1, 2, 3, 4])
+            );
+        }
+
+        #[test]
+        fn removes_stride_padding_from_each_row() {
+            assert_eq!(
+                pack_cpu_video_rows(&[1, 2, 90, 91, 3, 4, 92, 93], 4, 2, 2),
+                Some(vec![1, 2, 3, 4])
+            );
+        }
+
+        #[test]
+        fn rejects_invalid_layouts_and_short_buffers() {
+            assert_eq!(pack_cpu_video_rows(&[1, 2], 0, 1, 1), None);
+            assert_eq!(pack_cpu_video_rows(&[1, 2], 1, 2, 1), None);
+            assert_eq!(pack_cpu_video_rows(&[1, 2], 2, 2, 0), None);
+            assert_eq!(pack_cpu_video_rows(&[1, 2, 3], 2, 2, 2), None);
+        }
+
+        #[test]
+        fn rejects_size_overflow() {
+            assert_eq!(
+                pack_cpu_video_rows(&[], usize::MAX, 1, 2),
+                None
+            );
         }
     }
 
