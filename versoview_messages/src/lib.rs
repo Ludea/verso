@@ -4,13 +4,6 @@ use dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use ipc_channel::ipc;
 use serde::{Deserialize, Serialize};
 
-// Note: the reason why we didn't send `IpcSender` in those messages is because it panics on MacOS,
-// see https://github.com/versotile-org/verso/pull/222#discussion_r1939111585,
-// the work around is let verso send back the message through the initial sender and we map them back manually
-
-// Can't use `PipelineId` directly or else we need to pull in servo as a dependency
-type SerializedPipelineId = Vec<u8>;
-
 /// Message sent from the controller to versoview
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToVersoMessage {
@@ -30,7 +23,7 @@ pub enum ToVersoMessage {
     /// veroview will send a [`ToControllerMessage::OnNavigationStarting`] when that happens
     ListenToOnNavigationStarting,
     /// Response to a [`ToControllerMessage::OnNavigationStarting`] message from versoview
-    OnNavigationStartingResponse(SerializedPipelineId, bool),
+    OnNavigationStartingResponse(uuid::Uuid, bool),
     /// Execute JavaScript
     ExecuteScript(String),
     /// Register a listener on versoview for getting notified on web resource requests
@@ -100,7 +93,7 @@ pub enum ToControllerMessage {
     /// this will be the first message sent to the controller once connected
     SetToVersoSender(ipc::IpcSender<ToVersoMessage>),
     /// Sent on a new navigation starting, need a response with [`ToVersoMessage::OnNavigationStartingResponse`]
-    OnNavigationStarting(SerializedPipelineId, url::Url),
+    OnNavigationStarting(uuid::Uuid, url::Url),
     /// Sent on a new web resource request, need a response with [`ToVersoMessage::WebResourceRequestResponse`]
     OnWebResourceRequested(WebResourceRequest),
     /// Response to a [`ToVersoMessage::GetTitle`]
@@ -159,8 +152,8 @@ pub struct ConfigFromController {
     pub url: Option<url::Url>,
     /// Should launch without or without control panel
     pub with_panel: bool,
-    /// Port number to start a server to listen to remote Firefox devtools connections. 0 for random port.
-    pub devtools_port: Option<u16>,
+    /// Devtools address to start a server to listen to remote Firefox devtools connections.
+    pub devtools_address: Option<String>,
     /// Start remote WebDriver server on port
     pub webdriver_port: Option<u16>,
     /// Servo time profile settings
@@ -196,7 +189,7 @@ impl Default for ConfigFromController {
 
             url: None,
             with_panel: false,
-            devtools_port: None,
+            devtools_address: None,
             webdriver_port: None,
             profiler_settings: None,
             user_agent: None,
