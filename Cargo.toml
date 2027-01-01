@@ -1,5 +1,11 @@
 [workspace]
-members = ["verso", "versoview_messages", "versoview_build"]
+members = [
+  "verso",
+  "versoview_messages",
+  "versoview_build",
+  "vendor/servo-media-gstreamer",
+  "vendor/servo-media-gstreamer-render-unix",
+]
 
 [workspace.package]
 version = "0.0.9"
