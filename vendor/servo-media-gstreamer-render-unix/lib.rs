@@ -225,8 +225,11 @@ mod d3d11_context {
         let buffer = sample
             .buffer_owned()
             .ok_or_else(|| "D3D11 video sample has no buffer".to_owned())?;
-        if buffer.n_memory() == 0 {
-            return Err("D3D11 video buffer has no memory".to_owned());
+        if buffer.n_memory() != 1 {
+            return Err(format!(
+                "D3D11 video buffer must contain exactly one memory block (found {})",
+                buffer.n_memory()
+            ));
         }
         let memory = buffer.peek_memory(0);
         // GStreamer's C mapping and D3D11 helpers require a mutable GstMemory pointer
@@ -245,14 +248,20 @@ mod d3d11_context {
         let desc = unsafe { desc.assume_init() };
         let subresource = unsafe { gst_d3d11_memory_get_subresource_index(memory_ptr) };
 
-        if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
+        if desc.Width != info.width() ||
+            desc.Height != info.height() ||
+            desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM ||
             desc.ArraySize != 1 ||
             desc.MipLevels != 1 ||
             desc.SampleDesc.Count != 1 ||
             subresource != 0
         {
             return Err(format!(
-                "D3D11 output is not a single-slice BGRA texture (format={:?}, array_size={}, mip_levels={}, samples={}, subresource={subresource})",
+                "D3D11 output does not match the negotiated single-slice BGRA frame (texture={}x{}, frame={}x{}, format={:?}, array_size={}, mip_levels={}, samples={}, subresource={subresource})",
+                desc.Width,
+                desc.Height,
+                info.width(),
+                info.height(),
                 desc.Format,
                 desc.ArraySize,
                 desc.MipLevels,
