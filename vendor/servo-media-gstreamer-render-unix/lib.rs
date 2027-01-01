@@ -323,6 +323,12 @@ mod d3d11_context {
                 texture: Arc::clone(&texture),
             }),
         ) else {
+            // The interop object was locked before constructing the Servo frame.
+            // If Servo rejects the dimensions, release that lock explicitly:
+            // the cache retains its Arc and therefore would not run Drop here.
+            if let Err(error) = unlock_cached_texture(&texture) {
+                log::warn!("Could not unlock rejected D3D11 video frame: {error}");
+            }
             return Err("Could not create Servo video frame from D3D11 texture".to_owned());
         };
 
