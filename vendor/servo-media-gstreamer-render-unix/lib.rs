@@ -384,11 +384,27 @@ mod d3d11_context {
             texture_id,
             interop_device,
             interop_object,
+            // import_texture registers and locks the WGL object before returning.
+            lock_count: Mutex::new(1),
             gl_context,
         }))
     }
 
+    // WGL interop objects are not recursively lockable. Multiple Servo frames
+    // can still reference the same pooled GstMemory concurrently, so share one
+    // native lock until the last frame releases it.
     fn lock_cached_texture(texture: &InteropTexture) -> Result<(), String> {
+        let mut lock_count = texture
+            .lock_count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *lock_count > 0 {
+            *lock_count = lock_count
+                .checked_add(1)
+                .ok_or_else(|| "D3D11 texture lock reference count overflow".to_owned())?;
+            return Ok(());
+        }
+
         let interop_device = texture.interop_device;
         let interop_object = texture.interop_object;
         let gl_context = texture.gl_context.clone();
@@ -411,10 +427,23 @@ mod d3d11_context {
         {
             return Err("WGL_NV_DX_interop could not lock the cached D3D11 texture".to_owned());
         }
+        *lock_count = 1;
         Ok(())
     }
-    
+
     fn unlock_cached_texture(texture: &InteropTexture) -> Result<(), String> {
+        let mut lock_count = texture
+            .lock_count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *lock_count == 0 {
+            return Err("Attempted to unlock a D3D11 texture with no active frame references".to_owned());
+        }
+        if *lock_count > 1 {
+            *lock_count -= 1;
+            return Ok(());
+        }
+
         let interop_device = texture.interop_device;
         let interop_object = texture.interop_object;
         let gl_context = texture.gl_context.clone();
@@ -437,6 +466,7 @@ mod d3d11_context {
         {
             return Err("Could not unlock a WGL/D3D11 video texture".to_owned());
         }
+        *lock_count = 0;
         Ok(())
     }
 
@@ -446,6 +476,8 @@ mod d3d11_context {
         texture_id: u32,
         interop_device: usize,
         interop_object: usize,
+        #[ignore_malloc_size_of = "active Servo frame references sharing the WGL lock"]
+        lock_count: Mutex<usize>,
         #[ignore_malloc_size_of = "GStreamer GL context"]
         gl_context: gstreamer_gl::GLContext,
     }
