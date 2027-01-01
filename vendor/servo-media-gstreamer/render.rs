@@ -94,18 +94,37 @@ struct GStreamerBuffer {
     row_bytes: usize,
 }
 
+fn pack_video_rows(
+    data: &[u8],
+    stride: usize,
+    row_bytes: usize,
+    height: usize,
+) -> Option<Vec<u8>> {
+    if stride == 0 || row_bytes == 0 || row_bytes > stride || height == 0 {
+        return None;
+    }
+
+    let required_size = stride.checked_mul(height)?;
+    let packed_size = row_bytes.checked_mul(height)?;
+    if data.len() < required_size {
+        return None;
+    }
+    if stride == row_bytes {
+        return Some(data[..required_size].to_vec());
+    }
+
+    let mut packed = Vec::with_capacity(packed_size);
+    for row in data[..required_size].chunks_exact(stride) {
+        packed.extend_from_slice(&row[..row_bytes]);
+    }
+    (packed.len() == packed_size).then_some(packed)
+}
+
 impl Buffer for GStreamerBuffer {
     fn to_vec(&self) -> Option<VideoFrameData> {
         let data = self.frame.plane_data(0).ok()?;
-        if self.stride == self.row_bytes {
-            return Some(VideoFrameData::Raw(Arc::new(data.to_vec())));
-        }
-        // Whatever consumes VideoFrame expects packed lines, so we discard the
-        // padding at the end of each line.
-        let mut packed = Vec::with_capacity(self.row_bytes * self.frame.height() as usize);
-        for row in data.chunks_exact(self.stride) {
-            packed.extend_from_slice(&row[..self.row_bytes]);
-        }
+        let height = usize::try_from(self.frame.height()).ok()?;
+        let packed = pack_video_rows(data, self.stride, self.row_bytes, height)?;
         Some(VideoFrameData::Raw(Arc::new(packed)))
     }
 }
@@ -146,17 +165,20 @@ impl GStreamerRender {
             let caps = sample.caps()?;
             let info = gstreamer_video::VideoInfo::from_caps(caps).ok()?;
             let frame = gstreamer_video::VideoFrame::from_buffer_readable(buffer, &info).ok()?;
-            let row_bytes = info.width() as usize * 4; // BGRA => 4
+            let width = i32::try_from(info.width()).ok()?;
+            let height = i32::try_from(info.height()).ok()?;
+            let width_usize = usize::try_from(info.width()).ok()?;
+            let row_bytes = width_usize.checked_mul(4)?; // BGRA => 4
             // This comes from the mapped frame, that respects GstVideoMeta.
             // Caps understate it when the decoder aligns rows, as VideoToolbox
             // does on macOS.
             let stride = usize::try_from(*frame.plane_stride().first()?)
                 .ok()
-                .filter(|stride| *stride >= row_bytes)?;
+                .filter(|stride| *stride >= row_bytes && *stride > 0)?;
 
             VideoFrame::new(
-                info.width() as i32,
-                info.height() as i32,
+                width,
+                height,
                 Arc::new(GStreamerBuffer {
                     frame,
                     stride,
@@ -238,6 +260,24 @@ mod tests {
             .get_frame_from_sample(sample(width, height, stride))
             .unwrap()
             .get_data()
+    }
+
+    #[test]
+    fn row_packer_rejects_invalid_or_truncated_frames() {
+        assert_eq!(pack_video_rows(&[1, 2], 0, 1, 1), None);
+        assert_eq!(pack_video_rows(&[1, 2], 1, 2, 1), None);
+        assert_eq!(pack_video_rows(&[1, 2], 2, 2, 0), None);
+        assert_eq!(pack_video_rows(&[1, 2, 3], 2, 2, 2), None);
+        assert_eq!(pack_video_rows(&[], usize::MAX, 1, 2), None);
+    }
+
+    #[test]
+    fn row_packer_removes_padding_and_preserves_exact_frame_size() {
+        assert_eq!(
+            pack_video_rows(&[1, 2, 90, 91, 3, 4, 92, 93], 4, 2, 2),
+            Some(vec![1, 2, 3, 4])
+        );
+        assert_eq!(pack_video_rows(&[1, 2, 3], 2, 2, 1), Some(vec![1, 2]));
     }
 
     // VideoToolbox aligns rows to 32 bytes, so 854 BGRA pixels end up as 3424 bytes instead of 3416.
