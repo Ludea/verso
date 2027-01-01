@@ -506,22 +506,31 @@ fn ensure_download_directory() -> bool {
 // fallbacks when a device, codec profile, or driver cannot negotiate.
 fn prefer_hardware_video_decoders() {
     const HARDWARE_DECODERS: &[&str] = &[
+        // Direct3D 11 / DXVA decoders.
         #[cfg(target_os = "windows")]
         "d3d11h264dec",
         #[cfg(target_os = "windows")]
         "d3d11h265dec",
         #[cfg(target_os = "windows")]
+        "d3d11mpeg2dec",
+        #[cfg(target_os = "windows")]
+        "d3d11vp8dec",
+        #[cfg(target_os = "windows")]
         "d3d11vp9dec",
         #[cfg(target_os = "windows")]
         "d3d11av1dec",
+        // VideoToolbox decoders.
         #[cfg(target_os = "macos")]
         "vtdec_hw",
         #[cfg(target_os = "macos")]
         "vtdec",
+        // GStreamer VA (current), legacy VA-API, NVDEC, and V4L2 decoders.
         #[cfg(target_os = "linux")]
         "vah264dec",
         #[cfg(target_os = "linux")]
         "vah265dec",
+        #[cfg(target_os = "linux")]
+        "vavp8dec",
         #[cfg(target_os = "linux")]
         "vavp9dec",
         #[cfg(target_os = "linux")]
@@ -530,6 +539,38 @@ fn prefer_hardware_video_decoders() {
         "vaapih264dec",
         #[cfg(target_os = "linux")]
         "vaapih265dec",
+        #[cfg(target_os = "linux")]
+        "vaapivp8dec",
+        #[cfg(target_os = "linux")]
+        "vaapivp9dec",
+        #[cfg(target_os = "linux")]
+        "nvh264dec",
+        #[cfg(target_os = "linux")]
+        "nvh265dec",
+        #[cfg(target_os = "linux")]
+        "nvvp8dec",
+        #[cfg(target_os = "linux")]
+        "nvvp9dec",
+        #[cfg(target_os = "linux")]
+        "nvav1dec",
+        #[cfg(target_os = "linux")]
+        "v4l2h264dec",
+        #[cfg(target_os = "linux")]
+        "v4l2h265dec",
+        #[cfg(target_os = "linux")]
+        "v4l2vp8dec",
+        #[cfg(target_os = "linux")]
+        "v4l2vp9dec",
+        #[cfg(target_os = "linux")]
+        "v4l2av1dec",
+        #[cfg(target_os = "linux")]
+        "v4l2slh264dec",
+        #[cfg(target_os = "linux")]
+        "v4l2slh265dec",
+        #[cfg(target_os = "linux")]
+        "v4l2slvp9dec",
+        #[cfg(target_os = "linux")]
+        "v4l2slav1dec",
     ];
 
     // GST_RANK_PRIMARY is 256. A rank of 257 prefers the hardware decoder
