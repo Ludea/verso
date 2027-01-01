@@ -543,18 +543,28 @@ fn prefer_hardware_video_decoders() {
         "vaapivp8dec",
         #[cfg(target_os = "linux")]
         "vaapivp9dec",
-        #[cfg(target_os = "linux")]
+        // NVIDIA NVDEC can negotiate D3D11Memory on Windows and GLMemory
+        // on Linux, so keep it eligible on both platforms.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         "nvh264dec",
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         "nvh265dec",
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         "nvvp8dec",
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         "nvvp9dec",
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         "nvav1dec",
-        #[cfg(target_os = "linux")]
-        "nvmpeg2videodec",
+        // Intel Quick Sync exposes D3D11 surfaces on Windows and VA surfaces
+        // on Linux; GStreamer can negotiate a supported downstream memory type.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        "qsvh264dec",
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        "qsvh265dec",
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        "qsvvp9dec",
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        "qsvjpegdec",
         #[cfg(target_os = "linux")]
         "vulkanh264dec",
         #[cfg(target_os = "linux")]
