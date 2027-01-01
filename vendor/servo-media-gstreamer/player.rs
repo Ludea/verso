@@ -501,6 +501,62 @@ fn ensure_download_directory() -> bool {
     }
 }
 
+// Prefer native hardware decoders when their GStreamer plugins are installed.
+// Raising only hardware decoder ranks leaves software decoders available as
+// fallbacks when a device, codec profile, or driver cannot negotiate.
+fn prefer_hardware_video_decoders() {
+    const HARDWARE_DECODERS: &[&str] = &[
+        #[cfg(target_os = "windows")]
+        "d3d11h264dec",
+        #[cfg(target_os = "windows")]
+        "d3d11h265dec",
+        #[cfg(target_os = "windows")]
+        "d3d11vp9dec",
+        #[cfg(target_os = "windows")]
+        "d3d11av1dec",
+        #[cfg(target_os = "macos")]
+        "vtdec_hw",
+        #[cfg(target_os = "macos")]
+        "vtdec",
+        #[cfg(target_os = "linux")]
+        "vah264dec",
+        #[cfg(target_os = "linux")]
+        "vah265dec",
+        #[cfg(target_os = "linux")]
+        "vavp9dec",
+        #[cfg(target_os = "linux")]
+        "vaav1dec",
+        #[cfg(target_os = "linux")]
+        "vaapih264dec",
+        #[cfg(target_os = "linux")]
+        "vaapih265dec",
+    ];
+
+    // GST_RANK_PRIMARY is 256. A rank of 257 prefers the hardware decoder
+    // without disabling lower-ranked software decoders as a fallback.
+    const HARDWARE_DECODER_RANK: u32 = 257;
+    for name in HARDWARE_DECODERS {
+        if let Some(factory) = gstreamer::ElementFactory::find(name) {
+            let feature = factory.as_ptr().cast::<gstreamer::ffi::GstPluginFeature>();
+            let current_rank = unsafe {
+                gstreamer::ffi::gst_plugin_feature_get_rank(feature)
+            };
+            if current_rank < HARDWARE_DECODER_RANK {
+                unsafe {
+                    gstreamer::ffi::gst_plugin_feature_set_rank(
+                        feature,
+                        HARDWARE_DECODER_RANK,
+                    );
+                }
+            }
+            log::info!(
+                "GStreamer hardware video decoder {name} rank: {}",
+                unsafe { gstreamer::ffi::gst_plugin_feature_get_rank(feature) }
+            );
+        }
+    }
+}
+
 impl GStreamerPlayer {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -552,6 +608,8 @@ impl GStreamerPlayer {
             }
         }
 
+        prefer_hardware_video_decoders();
+
         let player = gstreamer_play::Play::default();
         let signal_adapter = gstreamer_play::PlaySignalAdapter::new_sync_emit(&player);
         let pipeline = player.pipeline();
@@ -596,25 +654,27 @@ impl GStreamerPlayer {
                                         // decoder kept its output in GPU memory. The Windows
                                         // renderer now has a D3D11-to-WGL interop path, but it can
                                         // only be used when the decoder negotiates D3D11Memory.
-                                        if cfg!(target_os = "windows")
-                                            && decoder_name.starts_with("d3d11")
-                                        {
-                                            if negotiated_caps.contains("memory:D3D11Memory") {
-                                                log::info!(
-                                                    "GStreamer {} negotiated GPU-resident D3D11Memory; the Windows sink will attempt D3D11-to-WGL import when its D3D11 elements and driver support are available",
-                                                    decoder_name
-                                                );
-                                            } else if negotiated_caps.contains("memory:GLMemory") {
-                                                log::info!(
-                                                    "GStreamer {} produced GLMemory output",
-                                                    decoder_name
-                                                );
-                                            } else {
-                                                log::warn!(
-                                                    "GStreamer {} negotiated system-memory output; video frames will require a CPU-visible transfer",
-                                                    decoder_name
-                                                );
-                                            }
+                                        let gpu_memory = [
+                                            "memory:D3D11Memory",
+                                            "memory:GLMemory",
+                                            "memory:VAMemory",
+                                            "memory:DMABuf",
+                                            "memory:IOSurface",
+                                        ]
+                                        .iter()
+                                        .find(|feature| negotiated_caps.contains(**feature));
+                                        if let Some(memory_feature) = gpu_memory {
+                                            log::info!(
+                                                "GStreamer decoder {} negotiated GPU-backed output ({memory_feature}): {}",
+                                                decoder_name,
+                                                negotiated_caps
+                                            );
+                                        } else if negotiated_caps.contains("video/x-raw") {
+                                            log::warn!(
+                                                "GStreamer decoder {} negotiated system-memory output; a CPU-visible upload/readback may be required: {}",
+                                                decoder_name,
+                                                negotiated_caps
+                                            );
                                         }
                                     }
 
