@@ -148,6 +148,9 @@ jobs:
       - name: Check
         run: cargo check
 
+      - name: Test Windows D3D11 video frame handling
+        run: cargo test --manifest-path vendor/servo-media-gstreamer-render-unix/Cargo.toml --lib cpu_video_tests
+
       - name: Upload resolved Cargo.lock
         if: always()
         uses: actions/upload-artifact@v4
