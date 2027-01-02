@@ -585,20 +585,23 @@ fn prefer_hardware_video_decoders() {
         "v4l2slav1dec",
     ];
 
-    // GST_RANK_PRIMARY is 256. A rank of 257 prefers the hardware decoder
-    // without disabling lower-ranked software decoders as a fallback.
-    const HARDWARE_DECODER_RANK: u32 = 257;
-    for name in HARDWARE_DECODERS {
+    // GST_RANK_PRIMARY is 256. Give hardware decoders distinct ranks above
+    // software decoders so the order below is an actual platform preference,
+    // while leaving software decoders registered as fallbacks.
+    const HARDWARE_DECODER_BASE_RANK: u32 = 257;
+    for (index, name) in HARDWARE_DECODERS.iter().enumerate() {
         if let Some(factory) = gstreamer::ElementFactory::find(name) {
             let feature = factory.as_ptr().cast::<gstreamer::ffi::GstPluginFeature>();
             let current_rank = unsafe {
                 gstreamer::ffi::gst_plugin_feature_get_rank(feature)
             };
-            if current_rank < HARDWARE_DECODER_RANK {
+            let preferred_rank = HARDWARE_DECODER_BASE_RANK
+                + (HARDWARE_DECODERS.len() - index) as u32;
+            if current_rank < preferred_rank {
                 unsafe {
                     gstreamer::ffi::gst_plugin_feature_set_rank(
                         feature,
-                        HARDWARE_DECODER_RANK,
+                        preferred_rank,
                     );
                 }
             }
