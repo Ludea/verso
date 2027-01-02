@@ -1006,7 +1006,7 @@ impl Render for RenderUnix {
                     std::sync::atomic::AtomicBool::new(false);
                 if !GL_IMPORT_FAILURE_REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     log::error!(
-                        "Could not import negotiated GStreamer GL frame into Servo (texture_target={}, caps={}): {error}",
+                        "Could not import negotiated GStreamer GL frame into Servo (texture_target={}, caps={}): {error:?}",
                         if is_external_oes { "external-oes" } else { "2D" },
                         caps
                     );
