@@ -1000,6 +1000,47 @@ impl Render for RenderUnix {
             ));
         }
 
+        // Decoder source caps alone do not prove that the renderer receives
+        // GPU-backed frames: an intermediate converter may download them.
+        // Observe the final appsink sink pad to report the memory feature
+        // actually negotiated at the renderer boundary.
+        if let Some(sink_pad) = appsink.static_pad("sink") {
+            sink_pad.add_probe(
+                gstreamer::PadProbeType::EVENT_DOWNSTREAM,
+                |pad, info| {
+                    if let Some(event) = info.event()
+                        && let gstreamer::EventView::Caps(caps) = event.view()
+                    {
+                        let negotiated_caps = caps.caps().to_string();
+                        let gpu_memory = [
+                            "memory:D3D11Memory",
+                            "memory:GLMemory",
+                            "memory:VAMemory",
+                            "memory:DMABuf",
+                            "memory:IOSurface",
+                        ]
+                        .iter()
+                        .find(|feature| negotiated_caps.contains(**feature));
+                        if let Some(memory_feature) = gpu_memory {
+                            log::info!(
+                                "GStreamer renderer input negotiated GPU-backed frames ({memory_feature}) on {}: {}",
+                                pad.name(),
+                                negotiated_caps
+                            );
+                        } else {
+                            log::warn!(
+                                "GStreamer renderer input negotiated system-memory frames on {}: {}",
+                                pad.name(),
+                                negotiated_caps
+                            );
+                        }
+                    }
+
+                    gstreamer::PadProbeReturn::Ok
+                },
+            );
+        }
+
         #[cfg(target_os = "windows")]
         if self.wgl_interop_available && self.interop_context.is_some() {
             match d3d11_context::configure_pipeline(pipeline, appsink) {
