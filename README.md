@@ -137,9 +137,11 @@ The Linux/macOS GL renderer and the Windows fallback path require GStreamer's
 `glsinkbin` and `glupload` elements. Windows additionally uses the
 `d3d11upload` and `d3d11convert` elements to keep frames in D3D11 memory before
 WGL interop. Verso checks the runtime elements and driver extension, and logs
-whether direct D3D11 texture import or CPU-mapped fallback is active. GStreamer also logs
-the decoder element and class selected for each playback pipeline, making it
-possible to verify whether a hardware decoder was actually chosen. When active,
+whether direct D3D11 texture import or CPU-mapped fallback is active. GStreamer logs
+the decoder element and class selected for each playback pipeline, plus the
+memory feature negotiated at the decoder output and final renderer appsink.
+This distinguishes a hardware decoder selection from a GPU-backed path that
+survives the downstream conversion to the renderer. When active,
 GStreamer exports GL texture IDs to Servo/WebRender rather than mapping every
 video frame into CPU memory.
 
