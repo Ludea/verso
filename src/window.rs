@@ -1,62 +1,43 @@
-use std::{cell::Cell, collections::HashMap};
+use std::{cell::Cell, collections::HashMap, ops::Deref, rc::Rc};
 
-use base::{generic_channel::GenericSender, id::WebViewId};
-use constellation_traits::EmbedderToConstellationMessage;
-use crossbeam_channel::Sender;
-use embedder_traits::{
-    AlertResponse, AllowOrDeny, ConfirmResponse, Cursor, EmbedderMsg, ImeEvent, InputEvent,
-    MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent,
-    Notification, PromptResponse, ScreenMetrics, TouchEventType, ViewportDetails,
-    WebResourceResponseMsg, WheelMode,
+use embedder_traits::{MouseButtonEvent, MouseMoveEvent, Notification};
+use servo::{
+    Code, Cursor, DeviceIntPoint, DeviceIntSize, DevicePoint, DeviceVector2D, InputEvent,
+    MouseButton,
+    MouseButtonAction, WheelMode,
 };
+use versoview_messages::ToControllerMessage;
+use servo_base::id::WebViewId;
+use webrender_api::units::{DeviceIntRect, DeviceRect, DeviceSize};
+//use servo_em::{EmbedderMsg};
 use euclid::{Point2D, Scale, Size2D};
-use glutin::{
-    config::{ConfigTemplateBuilder, GlConfig},
-    surface::{Surface, WindowSurface},
-};
-use glutin_winit::DisplayBuilder;
-use ipc_channel::ipc::IpcSender;
-use keyboard_types::{
-    Code, CompositionEvent, CompositionState, KeyState, KeyboardEvent, Modifiers,
-};
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-use muda::{MenuEvent, MenuEventReceiver};
+use keyboard_types::{CompositionEvent, CompositionState, KeyState, KeyboardEvent, Modifiers};
 #[cfg(linux)]
 use notify_rust::Image;
-#[cfg(target_os = "macos")]
-use raw_window_handle::HasWindowHandle;
-use servo_geometry::{convert_rect_to_css_pixel, convert_size_to_css_pixel};
-use servo_url::ServoUrl;
-use versoview_messages::ToControllerMessage;
-use webrender_api::{
-    ScrollLocation,
-    units::{
-        DeviceIntPoint, DeviceIntRect, DevicePixel, DevicePoint, DeviceRect, DeviceSize,
-        LayoutVector2D,
-    },
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use servo::{
+    EmbedderControl, EmbedderControlId, ImeEvent, LoadStatus, NavigationRequest, RenderingContext, Scroll,
+    ScreenGeometry, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
 };
 #[cfg(any(linux, target_os = "windows"))]
 use winit::window::ResizeDirection;
 use winit::{
     dpi::{LogicalPosition, LogicalSize, PhysicalPosition},
-    event::{ElementState, Ime, TouchPhase, WindowEvent},
+    event::{ElementState, WindowEvent},
     event_loop::ActiveEventLoop,
     keyboard::ModifiersState,
     window::{CursorIcon, Window as WinitWindow, WindowAttributes, WindowId},
 };
 
 use crate::{
-    bookmark::BookmarkManager,
-    compositor::IOCompositor,
-    javascript_evaluator::JavaScriptEvaluator,
+    Verso,
     keyboard::keyboard_event_from_winit,
-    rendering::{RenderingContext, gl_config_picker},
     tab::TabManager,
-    verso::send_to_constellation,
-    webview::{Panel, WebView, prompt::PromptSender, webview_menu::WebViewMenu},
+    webview::{
+        Panel,
+        // prompt::PromptSender, webview_menu::WebViewMenu
+    },
 };
-
-use arboard::Clipboard;
 
 const PANEL_HEIGHT: f64 = 50.0;
 const TAB_HEIGHT: f64 = 30.0;
@@ -69,7 +50,7 @@ pub(crate) struct EventListeners {
     pub(crate) on_navigation_starting: bool,
     /// An id to request response sender map if the controller wants to get and handle web resource requests
     pub(crate) on_web_resource_requested:
-        Option<HashMap<uuid::Uuid, (url::Url, GenericSender<WebResourceResponseMsg>)>>,
+        Option<HashMap<uuid::Uuid, (url::Url, servo::WebResourceLoad)>>,
     /// This is `true` if the controller wants to get and handle WindowEvent::CloseRequested
     pub(crate) on_close_requested: bool,
 }
@@ -86,8 +67,9 @@ pub struct Window {
     /// Access to Winit window
     pub(crate) window: WinitWindow,
     cursor_state: CursorState,
-    /// GL surface of the window
-    pub(crate) surface: Surface<WindowSurface>,
+    // /// GL surface of the window
+    // pub(crate) surface: Surface<WindowSurface>,
+    pub(crate) rendering_context: Rc<WindowRenderingContext>,
     /// The main panel of this window.
     pub(crate) panel: Option<Panel>,
     /// The WebView of this window.
@@ -102,83 +84,564 @@ pub struct Window {
     modifiers_state: Cell<ModifiersState>,
     /// State to indicate if the window is resizing.
     pub(crate) resizing: bool,
-    /// Global menu event receiver for muda crate
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    pub(crate) menu_event_receiver: MenuEventReceiver,
     /// Window tabs manager
     pub(crate) tab_manager: TabManager,
     pub(crate) focused_webview_id: Option<WebViewId>,
-    /// Window-wide menu. e.g. context menu(Wayland) and browsing history menu.
-    pub(crate) webview_menu: Option<Box<dyn WebViewMenu>>,
+    ime_control_id: Option<EmbedderControlId>,
+    // /// Window-wide menu. e.g. context menu(Wayland) and browsing history menu.
+    // pub(crate) webview_menu: Option<Box<dyn WebViewMenu>>,
     /// Show the bookmark bar or not
     pub show_bookmark: bool,
 }
 
-impl Window {
-    /// Create a Verso window from Winit window and return the rendering context.
-    pub fn new(
-        evl: &ActiveEventLoop,
-        window_attributes: WindowAttributes,
-    ) -> (Self, RenderingContext) {
-        let template = ConfigTemplateBuilder::new()
-            .with_alpha_size(8)
-            .with_transparency(cfg!(macos));
+macro_rules! window {
+    ($self:ident) => {
+        $self.verso.windows.borrow().get(&$self.window_id).unwrap()
+    };
+}
 
-        let (window, gl_config) = DisplayBuilder::new()
-            .with_window_attributes(Some(window_attributes))
-            .build(evl, template, gl_config_picker)
-            .expect("Failed to create window and gl config");
+macro_rules! window_mut {
+    ($self:ident) => {
+        $self
+            .verso
+            .windows
+            .borrow_mut()
+            .get_mut(&$self.window_id)
+            .unwrap()
+    };
+}
+struct WindowWebViewDelegate {
+    verso: Rc<Verso>,
+    window_id: WindowId,
+}
 
-        let window = window.ok_or("Failed to create window").unwrap();
-
-        log::debug!("Picked a config with {} samples", gl_config.num_samples());
-
-        #[cfg(macos)]
-        unsafe {
-            let rwh = window.window_handle().expect("Failed to get window handle");
-            if let RawWindowHandle::AppKit(AppKitWindowHandle { ns_view, .. }) = rwh.as_ref() {
-                decorate_window(
-                    ns_view.as_ptr() as *mut AnyObject,
-                    LogicalPosition::new(8.0, 40.0),
-                );
-            }
+impl WebViewDelegate for WindowWebViewDelegate {
+    fn screen_geometry(&self, webview: servo::WebView) -> Option<ScreenGeometry> {
+        let windows = self.verso.windows.borrow();
+        let window = windows.get(&self.window_id)?;
+        if !window.has_webview(webview.id()) {
+            return None;
         }
-        let (rendering_context, surface) =
-            RenderingContext::create(&window, &gl_config, window.inner_size())
-                .expect("Failed to create rendering context");
-        log::trace!("Created rendering context for window {:?}", window);
+        let monitor = window.window.current_monitor()?;
+        let monitor_size = monitor.size();
+        let window_position = window.window.outer_position().ok()?;
+        let window_size = window.window.outer_size();
 
-        (
-            Self {
-                window,
-                cursor_state: CursorState::default(),
-                surface,
-                panel: None,
-                event_listeners: Default::default(),
-                mouse_position: Default::default(),
-                hovering_webview: None,
-                modifiers_state: Cell::new(ModifiersState::default()),
-                resizing: false,
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                menu_event_receiver: MenuEvent::receiver().clone(),
-                tab_manager: TabManager::new(),
-                focused_webview_id: None,
-                webview_menu: None,
-                show_bookmark: false,
-            },
-            rendering_context,
-        )
+        Some(ScreenGeometry {
+            size: DeviceIntSize::new(monitor_size.width as i32, monitor_size.height as i32),
+            available_size: DeviceIntSize::new(
+                monitor_size.width as i32,
+                monitor_size.height as i32,
+            ),
+            window_rect: DeviceIntRect::from_origin_and_size(
+                DeviceIntPoint::new(window_position.x, window_position.y),
+                DeviceIntSize::new(window_size.width as i32, window_size.height as i32),
+            ),
+        })
     }
 
-    /// Create a Verso window with the rendering context.
-    pub fn new_with_compositor(
-        evl: &ActiveEventLoop,
-        window_attributes: WindowAttributes,
-        compositor: &mut IOCompositor,
-    ) -> Self {
-        let window = evl
+    fn notify_url_changed(&self, webview: servo::WebView, url: url::Url) {
+        let windows = self.verso.windows.borrow();
+        let Some(window) = windows.get(&self.window_id) else {
+            return;
+        };
+        if window.tab_manager.current_tab_id() != Some(webview.id()) {
+            return;
+        }
+        let Some(panel) = &window.panel else {
+            return;
+        };
+
+        let url = serde_json::to_string(url.as_str()).expect("URL must serialize");
+        panel.webview.evaluate_javascript(
+            format!("window.navbar.setNavbarUrl({url});"),
+            |result| {
+                if let Err(error) = result {
+                    log::debug!("Failed to update address bar in panel: {error:?}");
+                }
+            },
+        );
+    }
+
+    fn notify_fullscreen_state_changed(
+        &self,
+        webview: servo::WebView,
+        is_fullscreen: bool,
+    ) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            let fullscreen = if is_fullscreen {
+                Some(winit::window::Fullscreen::Borderless(
+                    window.window.current_monitor(),
+                ))
+            } else {
+                None
+            };
+            window.window.set_fullscreen(fullscreen);
+        }
+    }
+
+    fn request_move_to(&self, webview: servo::WebView, point: DeviceIntPoint) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            window
+                .window
+                .set_outer_position(PhysicalPosition::new(point.x, point.y));
+        }
+    }
+
+    fn request_resize_to(&self, webview: servo::WebView, size: DeviceIntSize) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            let requested_size = winit::dpi::PhysicalSize::new(
+                size.width.max(1) as u32,
+                size.height.max(1) as u32,
+            );
+            if let Some(actual_size) = window.window.request_inner_size(requested_size) {
+                log::debug!(
+                    "Window manager constrained requested size {requested_size:?}; updating WebViews to {actual_size:?}"
+                );
+                window.resize_webviews(actual_size);
+            }
+        }
+    }
+
+    fn notify_new_frame_ready(&self, webview: servo::WebView) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            window.window.request_redraw();
+        }
+    }
+
+    fn notify_animating_changed(&self, webview: servo::WebView, animating: bool) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+            && animating
+        {
+            window.window.request_redraw();
+        }
+    }
+
+    fn notify_cursor_changed(&self, webview: servo::WebView, cursor: Cursor) {
+        let mut windows = self.verso.windows.borrow_mut();
+        if let Some(window) = windows.get_mut(&self.window_id)
+            && window.tab_manager.current_tab_id() == Some(webview.id())
+        {
+            window.set_cursor_icon(cursor);
+        }
+    }
+
+    fn notify_page_title_changed(&self, webview: servo::WebView, title: Option<String>) {
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+        let Some(tab) = window.tab_manager.tab_mut(webview.id()) else {
+            return;
+        };
+
+        tab.set_title(title.clone().unwrap_or_else(|| "null".to_string()));
+        if let Some(panel) = &window.panel {
+            let id = serde_json::to_string(&webview.id()).expect("WebViewId must serialize");
+            let title = title
+                .as_deref()
+                .map(|value| serde_json::to_string(value).expect("page title must serialize"))
+                .unwrap_or_else(|| "null".to_string());
+            panel.webview.evaluate_javascript(
+                format!("window.navbar.setTabTitle({id}, {title});"),
+                |result| {
+                    if let Err(error) = result {
+                        log::debug!("Failed to update tab title in panel: {error:?}");
+                    }
+                },
+            );
+        }
+    }
+
+    fn notify_history_changed(
+        &self,
+        webview: servo::WebView,
+        entries: Vec<url::Url>,
+        current: usize,
+    ) {
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+
+        let history = entries
+            .into_iter()
+            .map(servo_url::ServoUrl::from_url)
+            .collect::<Vec<_>>();
+        window
+            .tab_manager
+            .set_history(webview.id(), history.clone(), current);
+
+        if window.tab_manager.current_tab_id() != Some(webview.id()) {
+            return;
+        }
+        let Some(panel) = &window.panel else {
+            return;
+        };
+        let Some(url) = history.get(current) else {
+            log::warn!("Servo reported an invalid history index {current} for WebView {:?}", webview.id());
+            return;
+        };
+
+        let url = serde_json::to_string(url.as_str()).expect("URL must serialize");
+        let can_go_back = current > 0;
+        let can_go_forward = current + 1 < history.len();
+        panel.webview.evaluate_javascript(
+            format!(
+                "window.navbar.setNavbarUrl({url}); window.navbar.setNavBtnEnabled({can_go_back}, {can_go_forward});"
+            ),
+            |result| {
+                if let Err(error) = result {
+                    log::debug!("Failed to update navigation controls in panel: {error:?}");
+                }
+            },
+        );
+    }
+
+    fn notify_load_status_changed(&self, webview: servo::WebView, status: LoadStatus) {
+        match status {
+            LoadStatus::Started | LoadStatus::HeadParsed => {
+                if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+                    webview.notify_theme_change(to_servo_theme(window.window.theme().as_ref()));
+                }
+            }
+            LoadStatus::Complete => {
+                if let Some(window) = self.verso.windows.borrow().get(&self.window_id) {
+                    window.window.request_redraw();
+                }
+            }
+            LoadStatus::Stopped => {}
+        }
+    }
+
+    fn show_notification(&self, webview: servo::WebView, notification: Notification) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            window.show_notification(&notification);
+        }
+    }
+
+    fn show_console_message(
+        &self,
+        webview: servo::WebView,
+        level: servo::ConsoleLogLevel,
+        message: String,
+    ) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            log::debug!("Servo console [{level:?}]: {message}");
+        }
+    }
+
+    fn notify_crashed(
+        &self,
+        webview: servo::WebView,
+        reason: String,
+        backtrace: Option<String>,
+    ) {
+        if let Some(window) = self.verso.windows.borrow().get(&self.window_id)
+            && window.has_webview(webview.id())
+        {
+            log::error!("Servo WebView {:?} crashed: {reason}\n{backtrace:?}", webview.id());
+            window.window.request_redraw();
+        }
+    }
+
+    fn request_create_new(
+        &self,
+        parent_webview: servo::WebView,
+        request: servo::CreateNewWebViewRequest,
+    ) {
+        let delegate = WindowWebViewDelegate {
+            verso: self.verso.clone(),
+            window_id: self.window_id,
+        };
+        let webview = request
+            .builder(parent_webview.rendering_context())
+            .hidpi_scale_factor(parent_webview.hidpi_scale_factor())
+            .delegate(Rc::new(delegate))
+            .build();
+
+        if let Some(window) = self
+            .verso
+            .windows
+            .borrow_mut()
+            .get_mut(&self.window_id)
+        {
+            window.append_webview_tab(webview);
+        }
+    }
+
+    fn show_embedder_control(&self, webview: servo::WebView, control: EmbedderControl) {
+        let is_live = self
+            .verso
+            .windows
+            .borrow()
+            .get(&self.window_id)
+            .is_some_and(|window| window.has_webview(webview.id()));
+        if !is_live {
+            return;
+        }
+
+        match control {
+            EmbedderControl::InputMethod(control) => {
+                let mut windows = self.verso.windows.borrow_mut();
+                let Some(window) = windows.get_mut(&self.window_id) else {
+                    return;
+                };
+                if window.tab_manager.current_tab_id() != Some(webview.id()) {
+                    return;
+                }
+
+                let show_bookmark = window.show_bookmark;
+                window.ime_control_id = Some(control.id());
+                window.show_ime(
+                    control.input_method_type(),
+                    control.position(),
+                    show_bookmark,
+                    control.allow_virtual_keyboard(),
+                );
+            }
+            EmbedderControl::FilePicker(mut picker) => {
+                let mut dialog = rfd::FileDialog::new().set_title("Choose file");
+                for pattern in picker.filter_patterns() {
+                    dialog = dialog.add_filter(pattern.0.clone(), &[pattern.0.as_str()]);
+                }
+                if let Some(path) = picker.current_paths().first()
+                    && let Some(directory) = path.parent()
+                {
+                    dialog = dialog.set_directory(directory);
+                }
+
+                let selected_paths = if picker.select_directory() {
+                    if picker.allow_select_multiple() {
+                        dialog.pick_folders()
+                    } else {
+                        dialog.pick_folder().map(|path| vec![path])
+                    }
+                } else if picker.allow_select_multiple() {
+                    dialog.pick_files()
+                } else {
+                    dialog.pick_file().map(|path| vec![path])
+                };
+
+                if let Some(paths) = selected_paths {
+                    picker.select(&paths);
+                    picker.submit();
+                } else {
+                    picker.dismiss();
+                }
+            }
+            EmbedderControl::SimpleDialog(dialog) => {
+                let is_alert = matches!(&dialog, servo::SimpleDialog::Alert(_));
+                let buttons = if is_alert {
+                    rfd::MessageButtons::Ok
+                } else {
+                    rfd::MessageButtons::OkCancel
+                };
+                let result = rfd::MessageDialog::new()
+                    .set_title("Web page")
+                    .set_description(dialog.message())
+                    .set_buttons(buttons)
+                    .show();
+
+                match dialog {
+                    servo::SimpleDialog::Alert(alert) => alert.confirm(),
+                    servo::SimpleDialog::Confirm(confirm) => {
+                        if result == rfd::MessageDialogResult::Ok {
+                            confirm.confirm();
+                        } else {
+                            confirm.dismiss();
+                        }
+                    }
+                    servo::SimpleDialog::Prompt(prompt) => {
+                        log::warn!("JavaScript prompt() is not supported by the native dialog backend");
+                        prompt.dismiss();
+                    }
+                }
+            }
+            EmbedderControl::SelectElement(_)
+            | EmbedderControl::ColorPicker(_)
+            | EmbedderControl::ContextMenu(_)
+            | EmbedderControl::Tooltip(_) => {}
+        }
+    }
+
+    fn hide_embedder_control(&self, webview: servo::WebView, control_id: EmbedderControlId) {
+        let mut windows = self.verso.windows.borrow_mut();
+        if let Some(window) = windows.get_mut(&self.window_id)
+            && window.has_webview(webview.id())
+            && window.ime_control_id == Some(control_id)
+        {
+            window.ime_control_id = None;
+            window.hide_ime();
+        }
+    }
+
+    fn load_web_resource(
+        &self,
+        webview: servo::WebView,
+        load: servo::WebResourceLoad,
+    ) {
+        let request_url = match url::Url::parse(load.request().url.as_str()) {
+            Ok(url) => url,
+            Err(error) => {
+                log::warn!("Servo supplied an invalid resource URL: {error}");
+                return;
+            }
+        };
+        let request = match http::Request::builder()
+            .method(http::Method::GET)
+            .uri(request_url.as_str())
+            .body(Vec::new())
+        {
+            Ok(request) => request,
+            Err(error) => {
+                log::warn!("Failed to build intercepted resource request: {error}");
+                return;
+            }
+        };
+
+        let request_id = uuid::Uuid::new_v4();
+        let mut windows = self.verso.windows.borrow_mut();
+        let Some(window) = windows.get_mut(&self.window_id) else {
+            return;
+        };
+        if !window.has_webview(webview.id()) {
+            return;
+        }
+        let Some(pending_requests) = window
+            .event_listeners
+            .on_web_resource_requested
+            .as_mut()
+        else {
+            return;
+        };
+
+        pending_requests.insert(request_id, (request_url, load));
+        if let Some(sender) = self.verso.to_controller_sender() {
+            if let Err(error) = sender.send(ToControllerMessage::OnWebResourceRequested(
+                versoview_messages::WebResourceRequest {
+                    id: request_id,
+                    request,
+                },
+            )) {
+                log::error!("Failed to send web resource request to controller: {error}");
+                pending_requests.remove(&request_id);
+            }
+        } else {
+            pending_requests.remove(&request_id);
+        }
+    }
+
+    fn request_navigation(&self, webview: servo::WebView, request: NavigationRequest) {
+        let windows = self.verso.windows.borrow();
+        if !windows
+            .get(&self.window_id)
+            .is_some_and(|window| window.has_webview(webview.id()))
+        {
+            request.allow();
+            return;
+        }
+        drop(windows);
+        self.verso.handle_navigation_request(self.window_id, request);
+    }
+
+    fn notify_closed(&self, webview: servo::WebView) {
+        if let Some(window) = self
+            .verso
+            .windows
+            .borrow_mut()
+            .get_mut(&self.window_id)
+        {
+            window.close_tab(webview.id());
+        }
+    }
+}
+
+struct PanelWebViewDelegate(WindowWebViewDelegate);
+
+impl Deref for PanelWebViewDelegate {
+    type Target = WindowWebViewDelegate;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl WebViewDelegate for PanelWebViewDelegate {
+    fn notify_load_status_changed(&self, webview: servo::WebView, status: servo::LoadStatus) {
+        match status {
+            LoadStatus::Started | LoadStatus::HeadParsed => {
+                webview.notify_theme_change(to_servo_theme(window!(self).window.theme().as_ref()));
+            }
+            LoadStatus::Complete => {
+                window!(self).window.request_redraw();
+                window_mut!(self).create_tab(
+                    &self.verso,
+                    window!(self).panel.as_ref().unwrap().initial_url.clone(),
+                );
+            }
+            LoadStatus::Stopped => {}
+        }
+    }
+}
+
+impl Window {
+    /// Create a Verso window from Winit window and return the rendering context.
+    pub fn new(event_loop: &ActiveEventLoop, window_attributes: WindowAttributes) -> Self {
+        // let template = ConfigTemplateBuilder::new()
+        //     .with_alpha_size(8)
+        //     .with_transparency(cfg!(macos));
+
+        // let (window, gl_config) = DisplayBuilder::new()
+        //     .with_window_attributes(Some(window_attributes))
+        //     .build(evl, template, gl_config_picker)
+        //     .expect("Failed to create window and gl config");
+
+        let display_handle = event_loop
+            .display_handle()
+            .expect("Failed to get display handle");
+        let window = event_loop
             .create_window(window_attributes)
-            .expect("Failed to create window.");
+            .expect("Failed to create winit Window");
+        let window_handle = window.window_handle().expect("Failed to get window handle");
+        let rendering_context = Rc::new(
+            WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
+                .expect("Could not create RenderingContext for window."),
+        );
+
+        // Make the Surfman context current before exposing its native handles
+        // to Servo Media's GStreamer GL renderer.
+        rendering_context
+            .make_current()
+            .expect("Failed to make the Surfman context current for media initialization");
+
+        // Initialize GL accelerated media before ServoBuilder creates the media backend.
+        #[cfg(any(
+            target_os = "windows",
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        {
+            let details = rendering_context.surfman_details();
+            crate::accelerated_gl_media::setup_gl_accelerated_media(details.0, details.1);
+        }
+
+        // let window = window.ok_or("Failed to create window").unwrap();
+
+        // log::debug!("Picked a config with {} samples", gl_config.num_samples());
 
         #[cfg(macos)]
         unsafe {
@@ -190,40 +653,84 @@ impl Window {
                 );
             }
         }
-        let surface = compositor
-            .rendering_context
-            .create_surface(&window)
-            .unwrap();
+        // let (rendering_context, surface) =
+        //     RenderingContext::create(&window, &gl_config, window.inner_size())
+        //         .expect("Failed to create rendering context");
+        log::trace!("Created rendering context for window {:?}", window);
 
-        let mut window = Self {
+        Self {
             window,
             cursor_state: CursorState::default(),
-            surface,
+            // surface,
+            rendering_context,
             panel: None,
-            // webview: None,
             event_listeners: Default::default(),
             mouse_position: Default::default(),
             hovering_webview: None,
             modifiers_state: Cell::new(ModifiersState::default()),
             resizing: false,
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            menu_event_receiver: MenuEvent::receiver().clone(),
             tab_manager: TabManager::new(),
             focused_webview_id: None,
-            webview_menu: None,
+            ime_control_id: None,
+            // webview_menu: None,
             show_bookmark: false,
-        };
-        compositor.swap_current_window(&mut window);
-        window
+        }
     }
+
+    // /// Create a Verso window with the rendering context.
+    // pub fn new_with_compositor(
+    //     evl: &ActiveEventLoop,
+    //     window_attributes: WindowAttributes,
+    //     compositor: &mut IOCompositor,
+    // ) -> Self {
+    //     let window = evl
+    //         .create_window(window_attributes)
+    //         .expect("Failed to create window.");
+
+    //     #[cfg(macos)]
+    //     unsafe {
+    //         let rwh = window.window_handle().expect("Failed to get window handle");
+    //         if let RawWindowHandle::AppKit(AppKitWindowHandle { ns_view, .. }) = rwh.as_ref() {
+    //             decorate_window(
+    //                 ns_view.as_ptr() as *mut AnyObject,
+    //                 LogicalPosition::new(8.0, 40.0),
+    //             );
+    //         }
+    //     }
+    //     let surface = compositor
+    //         .rendering_context
+    //         .create_surface(&window)
+    //         .unwrap();
+
+    //     let mut window = Self {
+    //         window,
+    //         cursor_state: CursorState::default(),
+    //         surface,
+    //         panel: None,
+    //         // webview: None,
+    //         event_listeners: Default::default(),
+    //         mouse_position: Default::default(),
+    //         hovering_webview: None,
+    //         modifiers_state: Cell::new(ModifiersState::default()),
+    //         resizing: false,
+    //         #[cfg(any(target_os = "macos", target_os = "windows"))]
+    //         menu_event_receiver: MenuEvent::receiver().clone(),
+    //         tab_manager: TabManager::new(),
+    //         focused_webview_id: None,
+    //         webview_menu: None,
+    //         show_bookmark: false,
+    //     };
+    //     compositor.swap_current_window(&mut window);
+    //     window
+    // }
 
     /// Get the content area size for the webview to draw on
     pub fn get_content_size(
         &self,
-        mut size: DeviceRect,
+        mut size: dpi::PhysicalSize<u32>,
         include_tab: bool,
         include_bookmark: bool,
-    ) -> DeviceRect {
+    ) -> dpi::PhysicalSize<u32> {
         if self.panel.is_some() {
             let mut height: f64 = PANEL_HEIGHT + PANEL_PADDING;
             if include_tab {
@@ -233,97 +740,115 @@ impl Window {
                 height += BOOKMARK_HEIGHT;
             }
             height *= self.scale_factor();
-            size.min.y = size.max.y.min(height as f32);
-            size.min.x += 10.0;
-            size.max.y -= 10.0;
-            size.max.x -= 10.0;
+            // size.min.y = size.max.y.min(height as f32);
+            // size.min.x += 10.0;
+            // size.max.y -= 10.0;
+            // size.max.x -= 10.0;
+            size.height -= height as u32
         }
         size
     }
 
-    /// Send the constellation message to start Panel UI
-    pub fn create_panel(
-        &mut self,
-        constellation_sender: &Sender<EmbedderToConstellationMessage>,
-        initial_url: url::Url,
-    ) {
-        let hidpi_scale_factor = Scale::new(self.scale_factor() as f32);
-        let size = self.window.inner_size();
-        let size = Size2D::new(size.width as f32, size.height as f32);
-        let size = size.to_f32() / hidpi_scale_factor;
-        let viewport_details = ViewportDetails {
-            size,
-            hidpi_scale_factor,
-        };
-
-        let panel_id = WebViewId::new();
-        self.panel = Some(Panel {
-            webview: WebView::new(panel_id, viewport_details),
-            initial_url: ServoUrl::from_url(initial_url),
-        });
-
-        let url = ServoUrl::parse("verso://resources/components/panel.html").unwrap();
-
-        send_to_constellation(
-            constellation_sender,
-            EmbedderToConstellationMessage::NewWebView(url, panel_id, viewport_details),
-        );
-    }
-
-    /// Create a new webview and send the constellation message to load the initial URL
-    pub fn create_tab(
-        &mut self,
-        constellation_sender: &Sender<EmbedderToConstellationMessage>,
-        initial_url: ServoUrl,
-        javascript_evaluator: &mut JavaScriptEvaluator,
-    ) {
-        let webview_id = WebViewId::new();
-        let size = self.size().to_f32();
-        let rect = DeviceRect::from_size(size);
-
-        let show_tab = self.tab_manager.count() >= 1;
-        let content_size = self.get_content_size(rect, show_tab, self.show_bookmark);
-
-        let hidpi_scale_factor = Scale::new(self.scale_factor() as f32);
-        let size = content_size.size().to_f32() / hidpi_scale_factor;
-        let viewport_details = ViewportDetails {
-            size,
-            hidpi_scale_factor,
-        };
-
-        let mut webview = WebView::new(webview_id, viewport_details);
-        webview.set_size(content_size);
-
+    fn resize_webviews(&self, size: dpi::PhysicalSize<u32>) {
         if let Some(panel) = &self.panel {
-            let cmd: String = format!(
-                "window.navbar.addTab('{}', {})",
-                serde_json::to_string(&webview.webview_id).unwrap(),
-                true,
-            );
-
-            javascript_evaluator.evaluate_ignore_result(
-                constellation_sender,
-                &panel.webview.webview_id,
-                cmd,
-            );
+            panel.webview.resize(size);
         }
 
-        self.tab_manager.append_tab(webview, true);
+        let show_tabs = self.tab_manager.count() > 1;
+        let content_size = self.get_content_size(size, show_tabs, self.show_bookmark);
+        for tab in self.tab_manager.tabs() {
+            tab.webview().resize(content_size);
+        }
+    }
 
-        send_to_constellation(
-            constellation_sender,
-            EmbedderToConstellationMessage::NewWebView(initial_url, webview_id, viewport_details),
-        );
+    /// Send the constellation message to start Panel UI
+    pub fn create_panel(&mut self, verso: &Rc<Verso>, initial_url: url::Url) {
+        let hidpi_scale_factor = Scale::new(self.scale_factor() as f32);
+        let size = self.size();
+        // let size = size.to_f32() / hidpi_scale_factor;
+
+        let delegate = PanelWebViewDelegate(WindowWebViewDelegate {
+            verso: verso.clone(),
+            window_id: self.id(),
+        });
+        let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
+            .url(url::Url::parse("verso://resources/components/panel.html").unwrap())
+            .hidpi_scale_factor(hidpi_scale_factor)
+            .delegate(Rc::new(delegate))
+            .build();
+
+        webview.show();
+        webview.resize(size);
+        self.panel = Some(Panel {
+            webview,
+            initial_url,
+        });
+    }
+
+    /// Insert a Servo WebView as an active browser tab.
+    fn append_webview_tab(&mut self, webview: servo::WebView) {
+        if let Some(active_tab) = self.tab_manager.current_tab() {
+            active_tab.webview().set_focused(false);
+            active_tab.webview().hide();
+            if self.ime_control_id.take().is_some() {
+                self.hide_ime();
+            }
+        }
+        if let Some(panel) = &self.panel {
+            panel.webview.set_focused(false);
+        }
+
+        let show_tab = self.tab_manager.count() >= 1;
+        let content_size = self.get_content_size(self.size(), show_tab, self.show_bookmark);
+        webview.resize(content_size);
+        webview.show();
+        webview.set_focused(self.window.has_focus());
+
+        if let Some(panel) = &self.panel {
+            let cmd = format!(
+                "window.navbar.addTab({}, true);",
+                serde_json::to_string(&webview.id()).expect("WebViewId must serialize"),
+            );
+            panel.webview.evaluate_javascript(cmd, |result| {
+                if let Err(error) = result {
+                    log::debug!("Failed to add tab to panel: {error:?}");
+                }
+            });
+        }
+
+        let webview_id = webview.id();
         log::debug!("Verso Window {:?} adds webview {}", self.id(), webview_id);
+        self.tab_manager.append_tab(webview, true);
+        self.focused_webview_id = Some(webview_id);
+        self.window.request_redraw();
+    }
+
+    /// Create a new webview and send the constellation message to load the initial URL.
+    pub fn create_tab(&mut self, verso: &Rc<Verso>, initial_url: url::Url) {
+        let delegate = WindowWebViewDelegate {
+            verso: verso.clone(),
+            window_id: self.id(),
+        };
+        let webview = WebViewBuilder::new(&verso.servo, self.rendering_context.clone())
+            .url(initial_url)
+            .hidpi_scale_factor(Scale::new(self.scale_factor() as f32))
+            .delegate(Rc::new(delegate))
+            .build();
+
+        if let Some(zoom_level) = verso.config.zoom_level {
+            webview.set_page_zoom(zoom_level);
+        }
+        self.append_webview_tab(webview);
     }
 
     /// Close a tab
-    pub fn close_tab(
-        &mut self,
-        compositor: &mut IOCompositor,
-        tab_id: WebViewId,
-        javascript_evaluator: &mut JavaScriptEvaluator,
-    ) {
+    pub fn close_tab(&mut self, tab_id: WebViewId) {
+        if self.focused_webview_id == Some(tab_id) {
+            self.focused_webview_id = None;
+            if self.ime_control_id.take().is_some() {
+                self.hide_ime();
+            }
+        }
         // if there are more than 2 tabs, we need to ask for the new active tab after tab is closed
         if self.tab_manager.count() > 1 {
             if let Some(panel) = &self.panel {
@@ -333,138 +858,146 @@ impl Window {
                 );
                 let activate_next_tab = r#"if (nextTab) window.prompt(`ACTIVATE_TAB:${JSON.stringify({ id: nextTab })}`)"#;
 
-                javascript_evaluator.evaluate_ignore_result(
-                    &compositor.constellation_sender,
-                    &panel.webview.webview_id,
-                    format!("{cmd}{activate_next_tab}"),
-                );
+                panel
+                    .webview
+                    .evaluate_javascript(format!("{cmd}{activate_next_tab}"), |_| {});
             }
         }
-        send_to_constellation(
-            &compositor.constellation_sender,
-            EmbedderToConstellationMessage::CloseWebView(tab_id),
-        );
+        if let Err(error) = self.tab_manager.close_tab(tab_id) {
+            log::debug!("Ignoring close notification for unknown WebView {tab_id:?}: {error:?}");
+            return;
+        }
+
+        if self.tab_manager.count() == 0 {
+            if let Some(panel) = &self.panel {
+                panel.webview.show();
+                panel.webview.set_focused(self.window.has_focus());
+                self.focused_webview_id = Some(panel.webview.id());
+            }
+        } else if self.panel.is_none() {
+            if let Some(next_tab_id) = self.tab_manager.tabs().next().map(|tab| tab.id()) {
+                self.activate_tab(next_tab_id, true);
+            }
+        }
+        self.window.request_redraw();
     }
 
     /// Activate a tab
-    pub fn activate_tab(
-        &mut self,
-        compositor: &mut IOCompositor,
-        tab_id: WebViewId,
-        show_tab: bool,
-        javascript_evaluator: &mut JavaScriptEvaluator,
-    ) {
-        let size = self.size().to_f32();
-        let rect = DeviceRect::from_size(size);
-        let content_size = self.get_content_size(rect, show_tab, self.show_bookmark);
-        let (tab_id, prompt_id) = self.tab_manager.set_size(tab_id, content_size);
-
-        if let Some(prompt_id) = prompt_id {
-            compositor.on_resize_webview_event(prompt_id, content_size);
-        }
-        if let Some(tab_id) = tab_id {
-            compositor.on_resize_webview_event(tab_id, content_size);
-
-            let old_tab_id = self.tab_manager.current_tab_id();
-            if self.tab_manager.activate_tab(tab_id).is_some() {
-                // throttle the old tab to avoid unnecessary animation caclulations
-                if let Some(old_tab_id) = old_tab_id {
-                    let _ = compositor.constellation_sender.send(
-                        EmbedderToConstellationMessage::SetWebViewThrottled(old_tab_id, true),
-                    );
+    pub fn activate_tab(&mut self, tab_id: WebViewId, show_tab: bool) {
+        let size = self.get_content_size(self.size(), show_tab, self.show_bookmark);
+        let previous_tab_id = self.tab_manager.current_tab_id();
+        if previous_tab_id != Some(tab_id) {
+            if let Some(previous_tab_id) = previous_tab_id {
+                if let Some(previous_tab) = self.tab_manager.tab(previous_tab_id) {
+                    previous_tab.webview().set_focused(false);
+                    previous_tab.webview().hide();
+                    if self.ime_control_id.take().is_some() {
+                        self.hide_ime();
+                    }
                 }
-                let _ = compositor.constellation_sender.send(
-                    EmbedderToConstellationMessage::SetWebViewThrottled(tab_id, false),
-                );
-
-                self.focused_webview_id = Some(tab_id);
-                let _ = compositor
-                    .constellation_sender
-                    .send(EmbedderToConstellationMessage::FocusWebView(tab_id));
-
-                // Set navigation button enabled state
-                let history = self.tab_manager.history(tab_id).unwrap();
-                let prev_btn_enabled = history.current_idx > 0;
-                let next_btn_enabled = history.current_idx < history.list.len() - 1;
-                javascript_evaluator.evaluate_ignore_result(
-                    &compositor.constellation_sender,
-                    &self.panel.as_ref().unwrap().webview.webview_id,
-                    format!(
-                        "window.navbar.setNavBtnEnabled({}, {})",
-                        prev_btn_enabled, next_btn_enabled
-                    ),
-                );
-
-                // update painting order immediately to draw the active tab
-                compositor.send_root_pipeline_display_list(self);
             }
+        }
+
+        if let Some(tab) = self.tab_manager.activate_tab(tab_id) {
+            if let Some(panel) = &self.panel {
+                panel.webview.set_focused(false);
+            }
+            tab.webview().show();
+            tab.webview().set_focused(self.window.has_focus());
+            tab.webview().resize(size);
+            self.focused_webview_id = Some(tab_id);
+            self.window.request_redraw();
+        } else {
+            self.focused_webview_id = None;
         }
     }
 
     /// Handle Winit window event and return a boolean to indicate if the compositor should repaint immediately.
     pub fn handle_winit_window_event(
         &mut self,
-        sender: &Sender<EmbedderToConstellationMessage>,
-        compositor: &mut IOCompositor,
-        event: &winit::event::WindowEvent,
-        javascript_evaluator: &mut JavaScriptEvaluator,
-    ) {
+        verso: &Rc<Verso>,
+        event: &winit::event::WindowEvent,    ) {
+        match event {
+            WindowEvent::Resized(size) => self.resize_webviews(*size),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.resize_webviews(self.window.inner_size());
+            }
+            _ => {}
+        }
+
+        let Some(webview) = self
+            .tab_manager
+            .current_tab()
+            .map(|tab| tab.webview().clone())
+            .or_else(|| self.panel.as_ref().map(|panel| panel.webview.clone()))
+        else {
+            return;
+        };
+
         match event {
             WindowEvent::RedrawRequested => {
-                if compositor.needs_repaint() {
-                    self.window.pre_present_notify();
-                    compositor.composite(self);
-                    if let Err(err) = compositor.rendering_context.present(&self.surface) {
-                        log::warn!("Failed to present surface: {:?}", err);
-                    }
+                if let Err(error) = self.rendering_context.make_current() {
+                    log::error!("Failed to make rendering context current: {error:?}");
+                    return;
                 }
+                if let Some(tab) = self.tab_manager.current_tab() {
+                    tab.webview().paint();
+                }
+                if let Some(panel) = &self.panel {
+                    panel.webview.paint();
+                }
+                self.window.pre_present_notify();
+                self.rendering_context.present();
+                // if let Err(err) = compositor.rendering_context.present(&self.surface) {
+                //     log::warn!("Failed to present surface: {:?}", err);
+                // }
             }
             WindowEvent::Focused(focused) => {
-                if *focused {
-                    compositor.swap_current_window(self);
+                if let Some(target) = self
+                    .focused_webview_id
+                    .and_then(|id| self.webview_by_id(id))
+                    .or_else(|| self.tab_manager.current_tab().map(|tab| tab.webview().clone()))
+                {
+                    target.set_focused(*focused);
+                }
+                if !focused && self.ime_control_id.take().is_some() {
+                    self.hide_ime();
                 }
             }
             WindowEvent::Resized(size) => {
                 if self.window.has_focus() {
                     self.resizing = true;
                 }
-                let size = Size2D::new(size.width, size.height);
-                compositor.resize(size.to_f32(), self);
+                self.resize_webviews(*size);
             }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                compositor.on_scale_factor_event(*scale_factor as f32, self);
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.resize_webviews(self.window.inner_size());
             }
             WindowEvent::CursorEntered { .. } => {
-                compositor.swap_current_window(self);
+                // compositor.swap_current_window(self);
             }
             WindowEvent::CursorLeft { .. } => {
-                let hovering_webview = self.hovering_webview.take();
-                if let Some(hovering_webview) = hovering_webview {
-                    forward_input_event(
-                        compositor,
-                        hovering_webview,
-                        sender,
-                        InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
-                    );
+                self.mouse_position.set(None);
+                if let Some(target) = self
+                    .hovering_webview
+                    .take()
+                    .and_then(|id| self.webview_by_id(id))
+                {
+                    target.notify_input_event(InputEvent::MouseLeftViewport(
+                        servo::MouseLeftViewportEvent::default(),
+                    ));
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_position.set(Some(*position));
 
                 let point = DevicePoint::new(position.x as f32, position.y as f32);
-                let target_webview = self.forward_mouse_move(compositor, sender, point);
+                let target_webview = self.forward_mouse_move(point);
                 let last_hovering_webview = self.hovering_webview.take();
                 self.hovering_webview = target_webview;
 
                 if last_hovering_webview != target_webview {
-                    if let Some(last_hovering_webview) = last_hovering_webview {
-                        forward_input_event(
-                            compositor,
-                            last_hovering_webview,
-                            sender,
-                            InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
-                        );
-                    }
+                    self.window.request_redraw();
                 }
 
                 // handle Windows and Linux non-decoration window resize cursor
@@ -478,20 +1011,20 @@ impl Window {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let point = match self.mouse_position.get() {
-                    Some(point) => Point2D::new(point.x as f32, point.y as f32),
+                    Some(point) => DevicePoint::new(point.x as f32, point.y as f32),
                     None => {
                         log::trace!("Mouse position is None, skipping MouseInput event.");
                         return;
                     }
                 };
 
-                /* handle context menu */
-                if let (ElementState::Pressed, winit::event::MouseButton::Right) = (state, button) {
-                    let prompt = self.tab_manager.current_prompt();
-                    if prompt.is_some() {
-                        return;
-                    }
-                }
+                // /* handle context menu */
+                // if let (ElementState::Pressed, winit::event::MouseButton::Right) = (state, button) {
+                //     let prompt = self.tab_manager.current_prompt();
+                //     if prompt.is_some() {
+                //         return;
+                //     }
+                // }
 
                 /* handle Windows and Linux non-decoration window resize */
                 #[cfg(any(linux, target_os = "windows"))]
@@ -506,18 +1039,10 @@ impl Window {
 
                 /* handle mouse events */
 
-                let webview_id = match self.focused_webview_id {
-                    Some(webview_id) => webview_id,
-                    None => {
-                        log::trace!("No focused webview, skipping MouseInput event.");
-                        return;
-                    }
-                };
-
                 let button: MouseButton = match button {
-                    winit::event::MouseButton::Left => MouseButton::Left,
-                    winit::event::MouseButton::Right => MouseButton::Right,
-                    winit::event::MouseButton::Middle => MouseButton::Middle,
+                    winit::event::MouseButton::Left => MouseButton::Primary,
+                    winit::event::MouseButton::Right => MouseButton::Secondary,
+                    winit::event::MouseButton::Middle => MouseButton::Auxiliary,
                     winit::event::MouseButton::Back => MouseButton::Back,
                     winit::event::MouseButton::Forward => MouseButton::Forward,
                     winit::event::MouseButton::Other(value) => MouseButton::Other(*value),
@@ -528,17 +1053,38 @@ impl Window {
                     ElementState::Released => MouseButtonAction::Up,
                 };
 
-                forward_input_event(
-                    compositor,
-                    webview_id,
-                    sender,
-                    InputEvent::MouseButton(MouseButtonEvent::new(action, button, point)),
-                );
+                let target = self
+                    .hovering_webview
+                    .and_then(|id| self.webview_by_id(id))
+                    .unwrap_or_else(|| webview.clone());
+                let target_id = target.id();
+                if self.focused_webview_id != Some(target_id) {
+                    if let Some(previous_id) = self.focused_webview_id
+                        && let Some(previous) = self.webview_by_id(previous_id)
+                    {
+                        previous.set_focused(false);
+                    }
+                    target.set_focused(true);
+                    self.focused_webview_id = Some(target_id);
+                }
+                target.notify_input_event(InputEvent::MouseButton(MouseButtonEvent::new(
+                    action,
+                    button,
+                    point.into(),
+                )));
             }
             WindowEvent::PinchGesture { delta, .. } => {
-                compositor.on_zoom_window_event(1.0 + *delta as f32, self);
+                let center = self.mouse_position.get().unwrap_or_default();
+                let target = self
+                    .hovering_webview
+                    .and_then(|id| self.webview_by_id(id))
+                    .unwrap_or_else(|| webview.clone());
+                target.adjust_pinch_zoom(
+                    *delta as f32 + 1.0,
+                    Point2D::new(center.x as f32, center.y as f32),
+                );
             }
-            WindowEvent::MouseWheel { delta, phase, .. } => {
+            WindowEvent::MouseWheel { delta, .. } => {
                 let point = match self.mouse_position.get() {
                     Some(point) => point,
                     None => {
@@ -550,7 +1096,7 @@ impl Window {
                 // FIXME: Pixels per line, should be configurable (from browser setting?) and vary by zoom level.
                 const LINE_HEIGHT: f32 = 38.0;
 
-                let (mut x, mut y, _mode) = match delta {
+                let (mut dx, mut dy, _mode) = match delta {
                     winit::event::MouseScrollDelta::LineDelta(x, y) => {
                         (*x as f64, (*y * LINE_HEIGHT) as f64, WheelMode::DeltaLine)
                     }
@@ -562,24 +1108,25 @@ impl Window {
 
                 // Scroll Event
                 // Do one axis at a time.
-                if y.abs() >= x.abs() {
-                    x = 0.0;
+                if dy.abs() >= dx.abs() {
+                    dx = 0.0;
                 } else {
-                    y = 0.0;
+                    dy = 0.0;
                 }
 
-                let phase: TouchEventType = match phase {
-                    TouchPhase::Started => TouchEventType::Down,
-                    TouchPhase::Moved => TouchEventType::Move,
-                    TouchPhase::Ended => TouchEventType::Up,
-                    TouchPhase::Cancelled => TouchEventType::Cancel,
-                };
-
-                compositor.on_scroll_event(
-                    ScrollLocation::Delta(-LayoutVector2D::new(x as f32, y as f32)),
-                    DeviceIntPoint::new(point.x as i32, point.y as i32),
-                    phase,
-                );
+                // let phase: TouchEventType = match phase {
+                //     TouchPhase::Started => TouchEventType::Down,
+                //     TouchPhase::Moved => TouchEventType::Move,
+                //     TouchPhase::Ended => TouchEventType::Up,
+                //     TouchPhase::Cancelled => TouchEventType::Cancel,
+                // };
+                let scroll = Scroll::Delta(DeviceVector2D::new(dx as f32, dy as f32).into());
+                let point = DevicePoint::new(point.x as f32, point.y as f32).into();
+                let target = self
+                    .hovering_webview
+                    .and_then(|id| self.webview_by_id(id))
+                    .unwrap_or_else(|| webview.clone());
+                target.notify_scroll_event(scroll, point);
             }
             // Crashes at the moment, need to fully migrate the touch if we want this
             // WindowEvent::Touch(touch) => {
@@ -609,66 +1156,32 @@ impl Window {
             // }
             WindowEvent::ModifiersChanged(modifier) => self.modifiers_state.set(modifier.state()),
             WindowEvent::Ime(event) => {
-                let webview_id = match self.focused_webview_id {
-                    Some(webview_id) => webview_id,
-                    None => {
-                        log::trace!("No focused webview, skipping Ime event.");
-                        return;
+                let ime_event = match event {
+                    winit::event::Ime::Enabled => Some(ImeEvent::Composition(CompositionEvent {
+                        state: CompositionState::Start,
+                        data: String::new(),
+                    })),
+                    winit::event::Ime::Preedit(text, _) => {
+                        Some(ImeEvent::Composition(CompositionEvent {
+                            state: CompositionState::Update,
+                            data: text.clone(),
+                        }))
                     }
+                    winit::event::Ime::Commit(text) => {
+                        Some(ImeEvent::Composition(CompositionEvent {
+                            state: CompositionState::End,
+                            data: text.clone(),
+                        }))
+                    }
+                    winit::event::Ime::Disabled => Some(ImeEvent::Dismissed),
                 };
-                if !self.has_webview(webview_id) {
-                    log::trace!(
-                        "Webview {:?} doesn't exist, skipping Ime event.",
-                        webview_id
-                    );
-                    return;
-                }
 
-                match event {
-                    Ime::Commit(text) => {
-                        let text = text.clone();
-                        forward_input_event(
-                            compositor,
-                            webview_id,
-                            sender,
-                            InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                                state: CompositionState::End,
-                                data: text,
-                            })),
-                        );
-                    }
-                    Ime::Enabled => {
-                        forward_input_event(
-                            compositor,
-                            webview_id,
-                            sender,
-                            InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                                state: CompositionState::Start,
-                                data: String::new(),
-                            })),
-                        );
-                    }
-                    Ime::Preedit(text, _) => {
-                        forward_input_event(
-                            compositor,
-                            webview_id,
-                            sender,
-                            InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                                state: CompositionState::Update,
-                                data: text.to_string(),
-                            })),
-                        );
-                    }
-                    Ime::Disabled => {
-                        forward_input_event(
-                            compositor,
-                            webview_id,
-                            sender,
-                            InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                                state: CompositionState::End,
-                                data: String::new(),
-                            })),
-                        );
+                if let Some(ime_event) = ime_event {
+                    if let Some(target) = self
+                        .focused_webview_id
+                        .and_then(|id| self.webview_by_id(id))
+                    {
+                        target.notify_input_event(InputEvent::Ime(ime_event));
                     }
                 }
             }
@@ -691,23 +1204,20 @@ impl Window {
                 log::trace!("Verso is handling {:?}", event);
 
                 /* Window operation keyboard shortcut */
-                if self.handle_keyboard_shortcut(compositor, &event.event, javascript_evaluator) {
+                if self.handle_keyboard_shortcut(verso, &event.event) {
                     return;
                 }
-                forward_input_event(compositor, webview_id, sender, InputEvent::Keyboard(event));
+                if let Some(target) = self.webview_by_id(webview_id) {
+                    target.notify_input_event(InputEvent::Keyboard(event));
+                }
             }
             WindowEvent::ThemeChanged(theme) => {
                 let theme = to_servo_theme(Some(theme));
-                for webview_id in self.tab_manager.tab_ids() {
-                    let _ = sender.send(EmbedderToConstellationMessage::ThemeChange(
-                        webview_id, theme,
-                    ));
+                for tab in self.tab_manager.tabs() {
+                    tab.webview().notify_theme_change(theme);
                 }
                 if let Some(panel) = &self.panel {
-                    let _ = sender.send(EmbedderToConstellationMessage::ThemeChange(
-                        panel.webview.webview_id,
-                        theme,
-                    ));
+                    panel.webview.notify_theme_change(theme);
                 }
             }
             e => log::trace!("Verso Window isn't supporting this window event yet: {e:?}"),
@@ -717,12 +1227,7 @@ impl Window {
     /// Handle Window keyboard shortcut
     ///
     /// - Returns `true` if the event is handled, then we should skip sending it to constellation
-    fn handle_keyboard_shortcut(
-        &mut self,
-        compositor: &mut IOCompositor,
-        event: &KeyboardEvent,
-        javascript_evaluator: &mut JavaScriptEvaluator,
-    ) -> bool {
+    fn handle_keyboard_shortcut(&mut self, verso: &Rc<Verso>, event: &KeyboardEvent) -> bool {
         let is_macos = cfg!(target_os = "macos");
         let control_or_meta = if is_macos {
             Modifiers::META
@@ -734,16 +1239,12 @@ impl Window {
             // TODO: New Window, Close Browser
             match (event.modifiers, event.code) {
                 (modifiers, Code::KeyT) if modifiers == control_or_meta => {
-                    (*self).create_tab(
-                        &compositor.constellation_sender,
-                        ServoUrl::parse("https://example.com").unwrap(),
-                        javascript_evaluator,
-                    );
+                    (*self).create_tab(verso, url::Url::parse("https://example.com").unwrap());
                     return true;
                 }
                 (modifiers, Code::KeyW) if modifiers == control_or_meta => {
                     if let Some(tab_id) = self.tab_manager.current_tab_id() {
-                        (*self).close_tab(compositor, tab_id, javascript_evaluator);
+                        (*self).close_tab(tab_id);
                     }
                     return true;
                 }
@@ -755,118 +1256,6 @@ impl Window {
     }
 
     /// Handle servo messages. Return true if it requests a new window
-    pub fn handle_servo_message(
-        &mut self,
-        webview_id: WebViewId,
-        message: EmbedderMsg,
-        sender: &Sender<EmbedderToConstellationMessage>,
-        to_controller_sender: &Option<IpcSender<ToControllerMessage>>,
-        clipboard: Option<&mut Clipboard>,
-        compositor: &mut IOCompositor,
-        bookmark_manager: &mut BookmarkManager,
-        javascript_evaluator: &mut JavaScriptEvaluator,
-    ) -> bool {
-        match message {
-            EmbedderMsg::SetCursor(_, cursor) => {
-                self.set_cursor_icon(cursor);
-                return false;
-            }
-            EmbedderMsg::GetWindowRect(_, response_sender) => {
-                let scale_factor = self.window.scale_factor() as f32;
-                let position = self.window.outer_position().unwrap_or_default();
-                let size = self.window.outer_size();
-                let window_rect = DeviceIntRect::from_origin_and_size(
-                    Point2D::new(position.x, position.y),
-                    Size2D::new(size.width, size.height).to_i32(),
-                );
-                if let Err(error) = response_sender.send(convert_rect_to_css_pixel(
-                    window_rect,
-                    Scale::new(scale_factor),
-                )) {
-                    log::error!("Failed to respond to GetWindowRect: {error}");
-                }
-                return false;
-            }
-            EmbedderMsg::GetScreenMetrics(_, response_sender) => {
-                let monitor = self.window.current_monitor();
-                let screen_size = monitor
-                    .as_ref()
-                    .map(|monitor| monitor.size().cast())
-                    .unwrap_or_default();
-                let scale_factor = monitor
-                    .as_ref()
-                    .map(|monitor| monitor.scale_factor() as f32)
-                    .unwrap_or_default();
-                // let toolbar_size = Size2D::new(
-                //     0.0,
-                //     (self.toolbar_height.get() * self.hidpi_scale_factor()).0,
-                // );
-                // let screen_size = self.screen_size.to_f32() * hidpi_factor;
-
-                // // FIXME: In reality, this should subtract screen space used by the system interface
-                // // elements, but it is difficult to get this value with `winit` currently. See:
-                // // See https://github.com/rust-windowing/winit/issues/2494
-                // let available_screen_size = screen_size - toolbar_size;
-
-                let screen_metrics = ScreenMetrics {
-                    screen_size: convert_size_to_css_pixel(
-                        Size2D::new(screen_size.width, screen_size.height),
-                        Scale::new(scale_factor),
-                    ),
-                    available_size: convert_size_to_css_pixel(
-                        Size2D::new(screen_size.width, screen_size.height),
-                        Scale::new(scale_factor),
-                    ),
-                };
-                if let Err(error) = response_sender.send(screen_metrics) {
-                    log::error!("Failed to respond to GetScreenMetrics: {error}");
-                }
-                return false;
-            }
-            _ => {}
-        }
-
-        // Handle message in Verso Panel
-        if let Some(panel) = &self.panel {
-            if panel.webview.webview_id == webview_id {
-                return self.handle_servo_messages_with_panel(
-                    webview_id,
-                    message,
-                    sender,
-                    clipboard,
-                    compositor,
-                    bookmark_manager,
-                    javascript_evaluator,
-                );
-            }
-        }
-        if let Some(webview_menu) = &self.webview_menu {
-            if webview_menu.webview().webview_id == webview_id {
-                self.handle_servo_messages_with_webview_menu(
-                    webview_id, message, sender, clipboard, compositor,
-                );
-                return false;
-            }
-        }
-        if self.tab_manager.has_prompt(webview_id) {
-            self.handle_servo_messages_with_prompt(
-                webview_id, message, sender, clipboard, compositor,
-            );
-            return false;
-        }
-
-        // Handle message in Verso WebView
-        self.handle_servo_messages_with_webview(
-            webview_id,
-            message,
-            sender,
-            to_controller_sender,
-            clipboard,
-            compositor,
-            javascript_evaluator,
-        );
-        false
-    }
 
     /// Queues a Winit `WindowEvent::RedrawRequested` event to be emitted that aligns with the windowing system drawing loop.
     pub fn request_redraw(&self) {
@@ -874,9 +1263,8 @@ impl Window {
     }
 
     /// Size of the window that's used by webrender.
-    pub fn size(&self) -> DeviceSize {
-        let size = self.window.inner_size();
-        Size2D::new(size.width as f32, size.height as f32)
+    pub fn size(&self) -> dpi::PhysicalSize<u32> {
+        self.window.inner_size()
     }
 
     /// Size of the window, including the window decorations.
@@ -895,22 +1283,34 @@ impl Window {
         self.window.scale_factor()
     }
 
+    /// Return a live WebView by its identifier.
+    fn webview_by_id(&self, id: WebViewId) -> Option<servo::WebView> {
+        if let Some(panel) = &self.panel
+            && panel.webview.id() == id
+        {
+            return Some(panel.webview.clone());
+        }
+        self.tab_manager
+            .tab(id)
+            .map(|tab| tab.webview().clone())
+    }
+
     /// Check if the window has such webview.
     pub fn has_webview(&self, id: WebViewId) -> bool {
-        if self
-            .webview_menu
-            .as_ref()
-            .is_some_and(|w| w.webview().webview_id == id)
-        {
-            return true;
-        }
+        // if self
+        //     .webview_menu
+        //     .as_ref()
+        //     .is_some_and(|w| w.webview().webview_id == id)
+        // {
+        //     return true;
+        // }
 
-        if self.tab_manager.has_prompt(id) {
-            return true;
-        }
+        // if self.tab_manager.has_prompt(id) {
+        //     return true;
+        // }
 
         if let Some(panel) = &self.panel {
-            if panel.webview.webview_id == id {
+            if panel.webview.id() == id {
                 return true;
             }
         }
@@ -920,75 +1320,6 @@ impl Window {
         }
 
         false
-    }
-
-    /// Remove the webview in this window by provided webview ID.
-    /// If provided ID is the panel, it will shut down the compositor and then close whole application.
-    pub fn remove_webview(
-        &mut self,
-        id: WebViewId,
-        compositor: &mut IOCompositor,
-    ) -> (Option<WebView>, bool) {
-        if self
-            .webview_menu
-            .as_ref()
-            .filter(|menu| menu.webview().webview_id == id)
-            .is_some()
-        {
-            let webview_menu = self.webview_menu.take().expect("Context menu should exist");
-            return (Some(webview_menu.webview().clone()), false);
-        }
-
-        if let Some(prompt) = self.tab_manager.remove_prompt_by_prompt_id(id) {
-            return (Some(prompt.webview().clone()), false);
-        }
-
-        if self
-            .panel
-            .as_ref()
-            .filter(|w| w.webview.webview_id == id)
-            .is_some()
-        {
-            // Removing panel, remove all webviews and shut down the compositor
-            let tab_ids = self.tab_manager.tab_ids();
-            for tab_id in tab_ids {
-                send_to_constellation(
-                    &compositor.constellation_sender,
-                    EmbedderToConstellationMessage::CloseWebView(tab_id),
-                );
-            }
-            (self.panel.take().map(|panel| panel.webview), false)
-        } else if let Ok(tab) = self.tab_manager.close_tab(id) {
-            let close_window = self.tab_manager.count() == 0 || self.panel.is_none();
-            if self.focused_webview_id == Some(id) {
-                self.focused_webview_id = None;
-            }
-            (Some(tab.webview().clone()), close_window)
-        } else {
-            (None, false)
-        }
-    }
-
-    /// Get the painting order of this window.
-    pub fn painting_order(&self) -> Vec<&WebView> {
-        let mut order = vec![];
-        if let Some(panel) = &self.panel {
-            order.push(&panel.webview);
-        }
-
-        if let Some(tab) = self.tab_manager.current_tab() {
-            order.push(tab.webview());
-        }
-
-        if let Some(webview_menu) = &self.webview_menu {
-            order.push(webview_menu.webview());
-        }
-
-        if let Some(prompt) = self.tab_manager.current_prompt() {
-            order.push(prompt.webview());
-        }
-
-        order
     }
 
     /// Set cursor icon of the window.
@@ -1042,13 +1373,17 @@ impl Window {
     /// The position is in logical position so it'll scale according to screen scaling factor.
     pub fn show_ime(
         &self,
-        _input_method_typee: embedder_traits::InputMethodType,
-        _text: Option<(String, i32)>,
-        _multilinee: bool,
+        input_method_type: embedder_traits::InputMethodType,
         position: euclid::Box2D<i32, webrender_api::units::DevicePixel>,
         show_bookmark: bool,
+        allow_virtual_keyboard: bool,
     ) {
-        self.window.set_ime_allowed(true);
+        let purpose = match input_method_type {
+            embedder_traits::InputMethodType::Password => winit::window::ImePurpose::Password,
+            _ => winit::window::ImePurpose::Normal,
+        };
+        self.window.set_ime_purpose(purpose);
+        self.window.set_ime_allowed(allow_virtual_keyboard);
         let mut height: f64 = PANEL_HEIGHT + PANEL_PADDING;
         if self.tab_manager.count() > 1 {
             height += TAB_HEIGHT;
@@ -1081,8 +1416,7 @@ impl Window {
                 Image::from_rgba(
                     icon.metadata.width as i32,
                     icon.metadata.height as i32,
-                    icon.bytes.to_vec(),
-                )
+                    icon.bytes.to_vec(),                )
                 .ok()
             }) {
                 display_notification.image_data(icon_image);
@@ -1100,54 +1434,35 @@ impl Window {
         let _ = display_notification.show();
     }
 
-    /// Close window's webview menu
-    pub(crate) fn close_webview_menu(&mut self, sender: &Sender<EmbedderToConstellationMessage>) {
-        if let Some(menu) = self.webview_menu.as_mut() {
-            menu.close(sender);
-        }
-    }
-
-    pub(crate) fn notify_theme_change(
-        &self,
-        constellation_sender: &Sender<EmbedderToConstellationMessage>,
-        webview_id: WebViewId,
-    ) {
-        send_to_constellation(
-            constellation_sender,
-            EmbedderToConstellationMessage::ThemeChange(
-                webview_id,
-                to_servo_theme(self.window.theme().as_ref()),
-            ),
-        );
-    }
+    // /// Close window's webview menu
+    // pub(crate) fn close_webview_menu(&mut self, sender: &Sender<EmbedderToConstellationMessage>) {
+    //     if let Some(menu) = self.webview_menu.as_mut() {
+    //         menu.close(sender);
+    //     }
+    // }
 
     /// Forward mouse move event to the first webview under the position,
     /// returns the [`WebViewId`] of that webview
-    fn forward_mouse_move(
-        &self,
-        compositor: &mut IOCompositor,
-        sender: &Sender<EmbedderToConstellationMessage>,
-        point: Point2D<f32, DevicePixel>,
-    ) -> Option<WebViewId> {
+    fn forward_mouse_move(&self, point: DevicePoint) -> Option<WebViewId> {
         for webview in [
-            &self.tab_manager.current_tab().map(|tab| tab.webview()),
-            &self.panel.as_ref().map(|panel| &panel.webview),
+            self.panel
+                .as_ref()
+                .map(|panel| panel.webview.clone())
+                .as_ref(),
+            self.tab_manager.current_tab().map(|tab| tab.webview()),
         ]
         .into_iter()
-        .filter_map(|webview| *webview)
+        .flatten()
         {
-            if !webview.rect.contains(point) {
+            let size = webview.size();
+            let rect = DeviceRect::from_size(size);
+
+            if !rect.contains(point) {
                 continue;
             }
 
-            forward_input_event(
-                compositor,
-                webview.webview_id,
-                sender,
-                InputEvent::MouseMove(MouseMoveEvent::new(point)),
-            );
-
-            return Some(webview.webview_id);
+            webview.notify_input_event(InputEvent::MouseMove(MouseMoveEvent::new(point.into())));
+            return Some(webview.id());
         }
 
         None
@@ -1156,32 +1471,32 @@ impl Window {
 
 // Prompt methods
 impl Window {
-    /// Close window's prompt dialog
-    pub(crate) fn close_prompt_dialog(&mut self, tab_id: WebViewId) {
-        if let Some(sender) = self
-            .tab_manager
-            .remove_prompt_by_tab_id(tab_id)
-            .and_then(|prompt| prompt.sender())
-        {
-            match sender {
-                PromptSender::AlertSender(sender) => {
-                    let _ = sender.send(AlertResponse::default());
-                }
-                PromptSender::ConfirmSender(sender) => {
-                    let _ = sender.send(ConfirmResponse::default());
-                }
-                PromptSender::InputSender(sender) => {
-                    let _ = sender.send(PromptResponse::default());
-                }
-                PromptSender::AllowDenySender(sender) => {
-                    let _ = sender.send(AllowOrDeny::Deny);
-                }
-                PromptSender::HttpBasicAuthSender(sender) => {
-                    let _ = sender.send(None);
-                }
-            }
-        }
-    }
+    // /// Close window's prompt dialog
+    // pub(crate) fn close_prompt_dialog(&mut self, tab_id: WebViewId) {
+    //     if let Some(sender) = self
+    //         .tab_manager
+    //         .remove_prompt_by_tab_id(tab_id)
+    //         .and_then(|prompt| prompt.sender())
+    //     {
+    //         match sender {
+    //             PromptSender::AlertSender(sender) => {
+    //                 let _ = sender.send(AlertResponse::default());
+    //             }
+    //             PromptSender::ConfirmSender(sender) => {
+    //                 let _ = sender.send(ConfirmResponse::default());
+    //             }
+    //             PromptSender::InputSender(sender) => {
+    //                 let _ = sender.send(PromptResponse::default());
+    //             }
+    //             PromptSender::AllowDenySender(sender) => {
+    //                 let _ = sender.send(AllowOrDeny::Deny);
+    //             }
+    //             PromptSender::HttpBasicAuthSender(sender) => {
+    //                 let _ = sender.send(None);
+    //             }
+    //         }
+    //     }
+    // }
 }
 
 // Non-decorated window resizing for Windows and Linux.
@@ -1303,24 +1618,6 @@ pub unsafe fn decorate_window(view: *mut AnyObject, _position: LogicalPosition<f
             | NSWindowStyleMask::Resizable
             | NSWindowStyleMask::Miniaturizable,
     );
-}
-
-/// Forward input event to compositor or constellation.
-fn forward_input_event(
-    compositor: &mut IOCompositor,
-    webview_id: WebViewId,
-    constellation_proxy: &Sender<EmbedderToConstellationMessage>,
-    event: InputEvent,
-) {
-    // Events with a `point` first go to the compositor for hit testing.
-    if event.point().is_some() {
-        compositor.on_input_event(webview_id, event);
-        return;
-    }
-
-    let _ = constellation_proxy.send(EmbedderToConstellationMessage::ForwardInputEvent(
-        webview_id, event, None, /* hit_test */
-    ));
 }
 
 fn to_servo_theme(theme: Option<&winit::window::Theme>) -> embedder_traits::Theme {

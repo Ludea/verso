@@ -19,9 +19,12 @@ env:
 
 jobs:
   check-linux:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
 
       - uses: Swatinem/rust-cache@v2
 
@@ -37,7 +40,7 @@ jobs:
             libgles2-mesa-dev libglib2.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-good libgstreamer-plugins-good1.0-dev \
             gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-dev \
-            gstreamer1.0-plugins-ugly gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-ugly gstreamer1.0-plugins-base gstreamer1.0-vaapi \
             libgstreamer-plugins-base1.0-dev gstreamer1.0-libav \
             libgstrtspserver-1.0-dev gstreamer1.0-tools libges-1.0-dev \
             libharfbuzz-dev liblzma-dev libunwind-dev libvulkan1 \
@@ -51,16 +54,55 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Verify GStreamer GL elements
+        run: |
+          gst-inspect-1.0 glsinkbin
+          gst-inspect-1.0 glupload
+          gst-inspect-1.0 va || echo "GStreamer VA hardware elements are not exposed by this CI runner; runtime acceleration must be tested on a supported GPU"
+          gst-inspect-1.0 vaapi || echo "Legacy GStreamer VA-API elements are unavailable; runtime acceleration must be tested on a supported GPU"
 
       - name: Check
         run: cargo check
 
+      - name: Test GStreamer CPU video frame packing
+        run: cargo test -p servo-media-gstreamer --lib
   check-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Install GStreamer
+        shell: pwsh
+        run: |
+          $version = "1.26.10"
+          $root = Join-Path $env:ProgramFiles "gstreamer\1.0\msvc_x86_64"
+          $baseUrl = "https://gstreamer.freedesktop.org/data/pkg/windows/$version/msvc"
+          $packages = @(
+            "gstreamer-1.0-msvc-x86_64-$version.msi",
+            "gstreamer-1.0-devel-msvc-x86_64-$version.msi"
+          )
+          foreach ($package in $packages) {
+            $installer = Join-Path $env:RUNNER_TEMP $package
+            Invoke-WebRequest -Uri "$baseUrl/$package" -OutFile $installer
+            $checksumFile = "$installer.sha256sum"
+            Invoke-WebRequest -Uri "$baseUrl/$package.sha256sum" -OutFile $checksumFile
+            $expectedHash = (Get-Content $checksumFile -Raw).Trim().Split()[0].ToLowerInvariant()
+            $actualHash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) {
+              throw "SHA-256 verification failed for $package"
+            }
+            $process = Start-Process msiexec.exe -ArgumentList @("/i", $installer, "ADDLOCAL=ALL", "/qn", "/norestart") -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "GStreamer installation failed with exit code $($process.ExitCode)"
+            }
+          }
+          "GSTREAMER_1_0_ROOT_MSVC_X86_64=$root" >> $env:GITHUB_ENV
+          "$root\bin" >> $env:GITHUB_PATH
 
       - name: Install Python
         uses: actions/setup-python@v6
@@ -69,6 +111,27 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Install pkg-config
+        run: choco install pkgconfiglite --no-progress -y
+
+      - name: Configure GStreamer pkg-config
+        shell: pwsh
+        run: |
+          $root = $env:GSTREAMER_1_0_ROOT_MSVC_X86_64
+          $pkgConfigPath = Join-Path $root "lib\pkgconfig"
+          if (-not (Test-Path (Join-Path $pkgConfigPath "glib-2.0.pc"))) {
+            throw "GStreamer pkg-config metadata was not installed at $pkgConfigPath"
+          }
+          $env:PKG_CONFIG_PATH = $pkgConfigPath
+          "PKG_CONFIG_PATH=$pkgConfigPath" >> $env:GITHUB_ENV
+          if (-not (Get-Command pkg-config -ErrorAction SilentlyContinue)) {
+            throw "pkg-config was not found on PATH"
+          }
+          pkg-config --modversion glib-2.0
+          pkg-config --modversion gstreamer-1.0
 
       # Mozangle needs Clang 19+
       # see https://github.com/tauri-apps/verso/actions/runs/15916377747/job/44894669786?pr=20
@@ -77,8 +140,35 @@ jobs:
         with:
           version: "20"
 
+      - name: Verify GStreamer GL elements
+        shell: pwsh
+        run: |
+          gst-inspect-1.0 glsinkbin
+          if ($LASTEXITCODE -ne 0) { throw "GStreamer glsinkbin is unavailable" }
+          gst-inspect-1.0 glupload
+          if ($LASTEXITCODE -ne 0) { throw "GStreamer glupload is unavailable" }
+          gst-inspect-1.0 d3d11upload
+          if ($LASTEXITCODE -ne 0) { throw "GStreamer d3d11upload is unavailable" }
+          gst-inspect-1.0 d3d11convert
+          if ($LASTEXITCODE -ne 0) { throw "GStreamer d3d11convert is unavailable" }
+
       - name: Check
         run: cargo check
+
+      - name: Test GStreamer CPU video frame packing
+        run: cargo test -p servo-media-gstreamer --lib
+
+      - name: Test Windows D3D11 video frame handling
+        run: cargo test -p servo-media-gstreamer-render-unix --lib cpu_video_tests
+
+      - name: Upload resolved Cargo.lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-cargo-lock-windows
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
 
   check-mac:
     runs-on: macos-latest
@@ -94,13 +184,28 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: false
 
       - name: Install dependencies
         run: |
-          curl https://gstreamer.freedesktop.org/data/pkg/osx/1.26.5/gstreamer-1.0-1.26.5-universal.pkg -o runtime.pkg
+          curl --fail --location --retry 3 https://gstreamer.freedesktop.org/data/pkg/osx/1.26.10/gstreamer-1.0-1.26.10-universal.pkg -o runtime.pkg
           sudo installer -pkg runtime.pkg -target /
-          curl https://gstreamer.freedesktop.org/data/pkg/osx/1.26.5/gstreamer-1.0-devel-1.26.5-universal.pkg -o develop.pkg
+          curl --fail --location --retry 3 https://gstreamer.freedesktop.org/data/pkg/osx/1.26.10/gstreamer-1.0-devel-1.26.10-universal.pkg -o develop.pkg
           sudo installer -pkg develop.pkg -target /
+          echo "/Library/Frameworks/GStreamer.framework/Versions/1.0/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "DYLD_FRAMEWORK_PATH=/Library/Frameworks${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}" >> "$GITHUB_ENV"
+          echo "DYLD_LIBRARY_PATH=/Library/Frameworks/GStreamer.framework/Versions/1.0/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Verify GStreamer GL elements
+        run: |
+          gst-inspect-1.0 glsinkbin
+          gst-inspect-1.0 glupload
+          gst-inspect-1.0 vtdec_hw
 
       - name: Check
         run: cargo check
+
+      - name: Test GStreamer CPU video frame packing
+        run: cargo test -p servo-media-gstreamer --lib
