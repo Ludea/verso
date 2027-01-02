@@ -566,12 +566,6 @@ fn prefer_hardware_video_decoders() {
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         "qsvjpegdec",
         #[cfg(target_os = "linux")]
-        "vulkanh264dec",
-        #[cfg(target_os = "linux")]
-        "vulkanh265dec",
-        #[cfg(target_os = "linux")]
-        "vulkanav1dec",
-        #[cfg(target_os = "linux")]
         "vampeg2dec",
         #[cfg(target_os = "linux")]
         "v4l2h264dec",
