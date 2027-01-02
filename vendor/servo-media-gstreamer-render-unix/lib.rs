@@ -1144,6 +1144,54 @@ impl Render for RenderUnix {
                 "glsinkbin did not expose the required glupload element".to_owned(),
             ));
         };
+        // Record both sides of glupload. The decoder probe tells us what the
+        // decoder produced, while the appsink probe tells us what Servo
+        // consumed; these probes identify a system-memory conversion or a
+        // failed DMA-BUF/IOSurface import in between those two boundaries.
+        for pad_name in ["sink", "src"] {
+            if let Some(pad) = gl_upload.static_pad(pad_name) {
+                let upload_pad_name = pad_name.to_owned();
+                pad.add_probe(
+                    gstreamer::PadProbeType::EVENT_DOWNSTREAM,
+                    move |pad, info| {
+                        if let Some(event) = info.event()
+                            && let gstreamer::EventView::Caps(caps) = event.view()
+                        {
+                            let negotiated_caps = caps.caps().to_string();
+                            let has_gpu_memory = [
+                                "memory:GLMemory",
+                                "memory:DMABuf",
+                                "memory:VAMemory",
+                                "memory:IOSurface",
+                                "memory:D3D11Memory",
+                            ]
+                            .iter()
+                            .any(|feature| negotiated_caps.contains(feature));
+                            if has_gpu_memory {
+                                log::info!(
+                                    "GStreamer glupload {} pad negotiated GPU-backed caps: {}",
+                                    upload_pad_name,
+                                    negotiated_caps
+                                );
+                            } else {
+                                log::warn!(
+                                    "GStreamer glupload {} pad negotiated system-memory caps: {}",
+                                    upload_pad_name,
+                                    negotiated_caps
+                                );
+                            }
+                            log::debug!(
+                                "GStreamer glupload {} pad name: {}",
+                                upload_pad_name,
+                                pad.name()
+                            );
+                        }
+                        gstreamer::PadProbeReturn::Ok
+                    },
+                );
+            }
+        }
+
         *lock_unpoisoned(&self.gl_upload) = Some(gl_upload);
         self.video_sink_setup.store(true, std::sync::atomic::Ordering::Release);
 
