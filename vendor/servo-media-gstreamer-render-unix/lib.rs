@@ -977,8 +977,43 @@ impl Render for RenderUnix {
             })
             .is_some();
 
-        let info = gstreamer_video::VideoInfo::from_caps(caps).ok()?;
-        let frame = gstreamer_gl::GLVideoFrame::from_buffer_readable(buffer, &info).ok()?;
+        let info = match gstreamer_video::VideoInfo::from_caps(caps) {
+            Ok(info) => info,
+            Err(error) => {
+                static INVALID_CAPS_REPORTED: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if !INVALID_CAPS_REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    log::error!("Could not parse negotiated GL video frame caps: {error}");
+                }
+                return None;
+            },
+        };
+        if info.format() != gstreamer_video::VideoFormat::Rgba {
+            static UNSUPPORTED_FORMAT_REPORTED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !UNSUPPORTED_FORMAT_REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log::error!(
+                    "GStreamer GL renderer negotiated unsupported pixel format {:?}; Servo requires RGBA textures",
+                    info.format()
+                );
+            }
+            return None;
+        }
+        let frame = match gstreamer_gl::GLVideoFrame::from_buffer_readable(buffer, &info) {
+            Ok(frame) => frame,
+            Err(error) => {
+                static GL_IMPORT_FAILURE_REPORTED: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if !GL_IMPORT_FAILURE_REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    log::error!(
+                        "Could not import negotiated GStreamer GL frame into Servo (texture_target={}, caps={}): {error}",
+                        if is_external_oes { "external-oes" } else { "2D" },
+                        caps
+                    );
+                }
+                return None;
+            },
+        };
         VideoFrame::new(
             info.width() as i32,
             info.height() as i32,
